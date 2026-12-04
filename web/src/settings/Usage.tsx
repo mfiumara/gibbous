@@ -183,6 +183,7 @@ function Breakdown({ r, series }: { r: UsageReport; series: string[] }) {
           {x.parts.map(p => <span key={p.key} role={sp ? 'button' : undefined} tabIndex={sp ? 0 : undefined}
             onClick={sp ? () => narrow(sp, p.key) : undefined} onKeyDown={sp ? e => { if (e.key === 'Enter') narrow(sp, p.key); } : undefined}
             data-tip={sp ? `${label(sp, p.key)} · ${fmt(p.value)} · ${fmtPct(p.value / x.total)}` : undefined}
+            aria-label={sp ? `Only ${label(sp, p.key)}: ${fmt(p.value)}, ${fmtPct(p.value / x.total)}` : undefined}
             className={`block h-full transition-[width,opacity] duration-300 ${sp ? 'cursor-pointer hover:opacity-80' : ''}`}
             style={{ width: `${p.value / x.total * 100}%`, background: colorOf(p.key) }} />)}
         </span>

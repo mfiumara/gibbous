@@ -10,6 +10,7 @@ import type { SessionLiveInfo, Usage } from '../hermes/contract';
 import { toastError, useStore, NONE } from '../store';
 import { api, type Thread } from '../api';
 import { haptic } from '../iosBridge';
+import { assertPromptRoute, assertTypedSlashCommand } from '../providerPolicy';
 
 type Queued = NonNullable<Thread['queue']>[number];
 
@@ -108,7 +109,14 @@ export function Composer({ sid, running, autoFocus, edit, onCancelEdit, onNotice
 
   // Send now: the server stops a running turn first and sends this one right after it (then the rest, in order).
   // Mid-edit, what's in the box is what goes.
-  const sendNow = (q: Queued) => (qEdit?.id === q.id ? saveQueued(q, qEdit.text) : Promise.resolve()).then(() => api.post(qUrl(q, '/now'))).catch(toastError);
+  const checkPromptRoute = () => assertPromptRoute(info?.provider, () => rpc.call('model.options', { session_id: sid }));
+  const sendNow = async (q: Queued) => {
+    try {
+      await checkPromptRoute();
+      if (qEdit?.id === q.id) await saveQueued(q, qEdit.text);
+      await api.post(qUrl(q, '/now'));
+    } catch (e) { toastError(e); }
+  };
 
   async function submit() {
     const body = text.trim();
@@ -124,6 +132,7 @@ export function Composer({ sid, running, autoFocus, edit, onCancelEdit, onNotice
         setText(''); setFiles([]); completions.clear(); return;
       }
       if ((mode === 'btw' || mode === 'background') && !edit) {
+        await checkPromptRoute();
         const r = await rpc.call(mode === 'btw' ? 'prompt.btw' : 'prompt.background', { session_id: sid, text: body });
         onSide?.(r.task_id, mode, body);
         setMode('send');
@@ -132,11 +141,16 @@ export function Composer({ sid, running, autoFocus, edit, onCancelEdit, onNotice
         const r = await rpc.call('reload.mcp', { session_id: sid, confirm: true });
         onNotice(r.status === 'reloaded' ? 'Tools reloaded: this thread now has the latest MCP servers.' : r.message ?? 'Reload needs confirming');
       } else if (body.startsWith('/') && !files.length && !edit) {
+        assertTypedSlashCommand(body);
         const r = await rpc.call('slash.exec', { session_id: sid, command: body });
         const out = r.output || r.message || r.notice || r.display || r.warning;
         if (out) onNotice(out);
-        if (r.type === 'send' && r.message) await rpc.call('prompt.submit', { session_id: sid, text: r.message });
+        if (r.type === 'send' && r.message) {
+          await checkPromptRoute();
+          await rpc.call('prompt.submit', { session_id: sid, text: r.message });
+        }
       } else {
+        await checkPromptRoute();
         // Images queue themselves on the session; files come back as @file: refs that must lead the message.
         const refs: string[] = [], imagePaths: string[] = [];
         for (const f of files) {
