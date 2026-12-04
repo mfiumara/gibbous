@@ -2,6 +2,7 @@
 import http from 'node:http';
 import fs from 'node:fs';
 import { spaceName, assignSpace } from './spaces.ts';
+import { findAgy, AGY_MODELS } from './agy.ts';
 import path from 'node:path';
 import os from 'node:os';
 import { execFileSync, execFile } from 'node:child_process';
@@ -271,7 +272,7 @@ async function readBody(req: http.IncomingMessage): Promise<any> {
 function publicState() {
   return {
     projects: state.projects, threads: state.threads.map(t => ({ ...t, prs: threadPrs()[t.id] ?? [], pr: prBadges()[t.id] ?? null })), settings: state.settings,
-    gatewayReplies: gatewayAvailable(), hosts: hostStatus(),
+    gatewayReplies: gatewayAvailable(), hosts: hostStatus(), agy: { installed: !!findAgy(), models: AGY_MODELS },
     requests: [...orch.requests.values()], hermes: { ready: hc.ready, port: backend?.port, ...health, ...setupPublic() },
     tailnetUrl: ts.host ? `https://${ts.host}:${process.env.GIBBOUS_TS_PORT ?? 8444}` : null,
     tailnetLogin: ts.host ? `https://${ts.host}:${process.env.GIBBOUS_TS_PORT ?? 8444}/login?token=${secret.accessToken}` : null,
@@ -414,10 +415,19 @@ route('PATCH', '/api/threads/:id', (p, b) => {
   }
   save(); orch.changed('thread', t); return t;
 });
-route('POST', '/api/threads/:id/attach', async p => ({ session_id: await orch.withLive(need(orch.thread(p.id), 'thread'), async sid => {
-  await orch.cl(orch.thread(p.id)!).call('session.status', { session_id: sid }); // probes for a reaped live id, on the thread's own host
-  return sid;
-}) }));
+route('POST', '/api/threads/:id/attach', async p => {
+  const t = need(orch.thread(p.id), 'thread');
+  if (t.runtime === 'agy') return { session_id: await orch.attach(t) };
+  return { session_id: await orch.withLive(t, async sid => {
+    await orch.cl(t).call('session.status', { session_id: sid });
+    return sid;
+  }) };
+});
+route('GET', '/api/threads/:id/agy-events', p => {
+  const t = need(orch.thread(p.id), 'thread');
+  if (t.runtime !== 'agy') throw new HttpError(400, 'not an Antigravity thread');
+  return { events: orch.agyEvents(t) };
+});
 route('POST', '/api/threads/:id/send', async (p, b) => { await orch.send(need(orch.thread(p.id), 'thread'), String(b.text)); return { ok: true }; });
 // The prompt queue (queue.ts): messages typed while a turn runs wait here, editable, and go out one turn at a time.
 const queueText = (v: unknown, what = 'text') => {

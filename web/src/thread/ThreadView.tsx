@@ -126,11 +126,14 @@ export function ThreadView({ id }: { id: string }) {
     const open = async () => {
       busy = true;
       try {
-        const hist = firstPage(id); // doesn't need the live session: runs alongside the attach
+        const hist = thread.runtime === 'agy' ? Promise.resolve(null) : firstPage(id); // doesn't need the live session
         const { session_id } = await api.post<{ session_id: string }>(`/api/threads/${id}/attach`);
         if (cancelled) return;
         unsub();
+        let buffering = thread.runtime === 'agy';
+        const buffered: HermesEvent[] = [];
         const onEv = (ev: HermesEvent) => {
+          if (buffering) { buffered.push(ev); return; }
           // Hands-free: read the finished reply aloud, then listen for the next request.
           if (ev.type === 'message.complete' && handsFree.on && typeof ev.payload?.text === 'string' && ev.payload.text) speak(ev.payload.text, () => dispatchEvent(new CustomEvent('gibbous:listen')));
           // The turn you're watching ended: a soft tick (iPhone app only; not while the app is in the background).
@@ -141,6 +144,15 @@ export function ThreadView({ id }: { id: string }) {
         };
         const offs = [rpc.onSession(session_id, onEv)];
         unsub = () => offs.forEach(f => f());
+        if (thread.runtime === 'agy') {
+          const { events } = await api.get<{ events: HermesEvent[] }>(`/api/threads/${id}/agy-events`);
+          if (cancelled) return;
+          const seen = new Set(events.map(e => e.event_id));
+          const next = [...events, ...buffered.filter(e => !seen.has(e.event_id))].reduce(reduce, { items: [], running: false } as Timeline);
+          buffering = false;
+          setTl(next); setSid(session_id); setPage({ next: 0, more: false }); fresh.current = true;
+          return;
+        }
         const { r, tl: next, page: fresh0 } = await resumeWith(rpc, thread, hist);
         if (cancelled) return;
         if (r.session_id !== session_id) offs.push(rpc.onSession(r.session_id, onEv)); // reaped in between
@@ -193,7 +205,7 @@ export function ThreadView({ id }: { id: string }) {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const f = (e: Event) => {
       const d = (e as CustomEvent<{ threadId: string; id: string; shown: string }>).detail;
-      if (d?.threadId !== id) return;
+      if (d?.threadId !== id || thread?.runtime === 'agy') return;
       pendingSent.current.push({ id: d.id, shown: d.shown, at: Date.now() });
       if (!tlRef.current.running) flushSent();
       else { clearTimeout(timer); timer = setTimeout(() => { if (pendingSent.current.length) flushSent(); }, 4000); }
@@ -268,8 +280,8 @@ export function ThreadView({ id }: { id: string }) {
 
   // Global shortcuts routed to the open thread.
   useEffect(() => {
-    const stop = () => sid && rpc.call('session.interrupt', { session_id: sid }).catch(toastError);
-    const approve = () => { const r = requests.find(x => x.method === 'approval'); if (r) api.post(`/api/requests/${encodeURIComponent(r.id)}/answer`, { result: { choice: 'once' } }).catch(toastError); };
+    const stop = () => thread?.runtime === 'agy' ? api.post(`/api/threads/${id}/interrupt`).catch(toastError) : sid && rpc.call('session.interrupt', { session_id: sid }).catch(toastError);
+    const approve = () => { const r = requests.find(x => x.method === 'approval'); if (!r) return; const choice = thread?.runtime === 'agy' ? r.params?.choices?.find((c: string) => r.params?.optionKinds?.[c] === 'allow_once') : 'once'; if (choice) api.post(`/api/requests/${encodeURIComponent(r.id)}/answer`, { result: { choice } }).catch(toastError); };
     const togglePanel = () => setPanel(p => p ? null : (localStorage.getItem('gibbous.lastPanel') || 'changes'));
     const find = () => setFinding(true);
     addEventListener('gibbous:stop', stop); addEventListener('gibbous:approve', approve); addEventListener('gibbous:panel', togglePanel); addEventListener('gibbous:find', find);

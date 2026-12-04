@@ -46,6 +46,7 @@ export function ThreadHeader({ thread, tl, panels, panel, setPanel, onBranch, on
       <IconButton label="Open sidebar" className="lg:hidden" onClick={() => useStore.setState({ sidebar: true })}><MenuIcon size={17} /></IconButton>
       <Moon thread={thread.status} size={11} />
       <Title thread={thread} />
+      {thread.runtime === 'agy' && <span className="label text-ash">Antigravity</span>}
       {tl.running && tl.turnStartedAt && <Elapsed since={tl.turnStartedAt} className="flex-none text-[12px] text-tide font-mono" />}
       {thread.host && <HostChip id={thread.host} />}
       {thread.worktree && <span className={`hidden ${panel ? '2xl:inline-flex' : 'lg:inline-flex'} items-center gap-1 font-mono text-[12px] text-ash px-1.5 truncate min-w-0 whitespace-nowrap`} data-tip={`Worktree off ${thread.worktree.base}`}><GitBranch size={12} />{thread.worktree.branch.replace(/^gibbous\//, '')}</span>}

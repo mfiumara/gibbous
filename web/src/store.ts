@@ -17,7 +17,7 @@ interface S {
   connected: boolean;   // Hermes' gateway answered on /ws (RPC usable)
   serverUp: boolean;    // the socket to the Gibbous server is open, Hermes or not (first-run setup has no Hermes yet)
   projects: Project[]; threads: Thread[]; requests: OpenRequest[];
-  settings?: Settings; hermesReady: boolean; hermes?: HermesSetup; gatewayReplies?: boolean;
+  settings?: Settings; hermesReady: boolean; hermes?: HermesSetup; gatewayReplies?: boolean; agy?: { installed: boolean; models: string[] };
   setupLog: string[]; setupResult?: { ok: boolean; error?: string; at: number }; // the Hermes installer's live output (Setup.tsx)
   hosts: (Host & { connected: boolean; error?: { message: string; link?: string } })[]; tailnetUrl: string | null; tailnetLogin: string | null; vapidPublicKey: string;
   build?: string | null; // web build the server serves now (see LOADED_BUILD)

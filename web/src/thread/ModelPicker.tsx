@@ -69,6 +69,7 @@ export function ModelPicker({ info: live, sid, draft }: { info?: SessionLiveInfo
       else if (r.warning) toast({ title: r.warning });
     } catch (e) { toastError(e); }
   };
+  const agy = useStore(s => s.agy);
   const needle = q.toLowerCase();
   const isCurrent = (p: ModelOptionProvider, m: string) => info?.model === m && (!info.provider || info.provider === p.slug);
   return (
@@ -100,6 +101,7 @@ export function ModelPicker({ info: live, sid, draft }: { info?: SessionLiveInfo
               className="press size-8 grid place-items-center rounded-md text-dust hover:text-moon hover:bg-ridge flex-none"><RefreshCw size={13} className={refreshing ? 'animate-spin' : ''} /></button>
           </div>
           <div className="max-h-72 overflow-y-auto">
+            {draft && agy?.installed && <div className="py-1"><p className="label px-2 py-1">Antigravity</p>{agy.models.filter(m => !needle || m.toLowerCase().includes(needle) || 'antigravity'.includes(needle)).map(m => <button key={m} onClick={() => { pick('agy', m); setOpen(false); }} className="press w-full flex items-center gap-2 px-2 py-1.5 rounded-md text-left font-mono text-[12.5px] hover:bg-ridge"><span className="flex-1 truncate">{m}</span>{draft.provider === 'agy' && draft.model === m && <Check size={13} className="text-tide" />}</button>)}</div>}
             {providers?.map(p => {
               const models = (p.models ?? []).filter(m => !needle || m.toLowerCase().includes(needle) || p.name.toLowerCase().includes(needle)).slice(0, needle ? 60 : 30);
               if (!models.length) return null;
