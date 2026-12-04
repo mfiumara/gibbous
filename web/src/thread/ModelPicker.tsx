@@ -1,15 +1,13 @@
 import { useEffect, useState } from 'react';
 import { ChevronDown, Zap, Search, Check, RefreshCw, ShieldCheck, ShieldOff, Brain } from 'lucide-react';
 import { useRpc } from '../rpc';
+import { usableModelProviders, assertModelProvider, isAllowedModelProvider } from '../providerPolicy';
 import { useStore, toastError } from '../store';
 import { Menu, MoonImplode, MoonDisc, PhaseMoon, inputCls, useSheet, useRichTip } from '../ui';
 export { PhaseMoon };
 import type { ModelOptionProvider, SessionLiveInfo, Usage } from '../hermes/contract';
 
 const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'] as const;
-
-// Only providers Hermes finds signed in on this machine (subscriptions such as ChatGPT/Codex, Copilot, Grok OAuth, plus API keys).
-const usable = (ps: ModelOptionProvider[]) => ps.filter(p => p.authenticated !== false && p.models?.length);
 
 // Model, reasoning effort and fast mode for one thread; lives in the composer and opens upward.
 // Phones: the row has room for ~8 characters, so drop the vendor ("claude-opus-5-5" → "opus-5-5", "openai/gpt-6" → "gpt-6").
@@ -41,7 +39,11 @@ export function EffortPicker({ draft }: { draft: ModelDraft }) {
 
 export function ModelPicker({ info: live, sid, draft }: { info?: SessionLiveInfo; sid?: string; draft?: ModelDraft }) {
   const [dflt, setDflt] = useState<{ model?: string; provider?: string }>({});
-  const info = (draft ? { model: draft.model ?? dflt.model, provider: draft.provider ?? dflt.provider, reasoning_effort: draft.effort } : live) as SessionLiveInfo | undefined;
+  const settings = useStore(s => s.settings);
+  const implicit = settings?.model || settings?.provider ? settings : dflt;
+  const route = draft?.model || draft?.provider ? draft : implicit;
+  const info = (draft ? { model: route.model, provider: route.provider, reasoning_effort: draft.effort } : live) as SessionLiveInfo | undefined;
+  const blocked = !isAllowedModelProvider(info?.provider);
   const rpc = useRpc();
   const [open, setOpen] = useState(false);
   const sheet = useSheet(); // phones: no autofocus, the keyboard would cover the sheet
@@ -50,7 +52,7 @@ export function ModelPicker({ info: live, sid, draft }: { info?: SessionLiveInfo
   const [q, setQ] = useState('');
   const load = (refresh = false) => {
     if (refresh) setRefreshing(true);
-    return rpc.call('model.options', { session_id: sid, ...(refresh ? { refresh: true } : {}) }).then(r => { setProviders(usable(r.providers)); setDflt({ model: r.model, provider: r.provider }); }, toastError).finally(() => setRefreshing(false));
+    return rpc.call('model.options', { session_id: sid, ...(refresh ? { refresh: true } : {}) }).then(r => { setProviders(usableModelProviders(r.providers)); setDflt({ model: r.model, provider: r.provider }); }, toastError).finally(() => setRefreshing(false));
   };
   useEffect(() => { if ((open || draft) && !providers) load(); }, [open, providers]);
   useEffect(() => { if (!open) setQ(''); }, [open]);
@@ -59,6 +61,7 @@ export function ModelPicker({ info: live, sid, draft }: { info?: SessionLiveInfo
   // retries after the credits ran out) or before the agent exists silently did nothing. config.set defers a busy
   // session's pick to the next message, builds the agent when it's missing, and asks before a pricey model.
   const pick = async (provider: string, model: string, confirmed = false): Promise<void> => {
+    try { assertModelProvider(provider); } catch (e) { toastError(e); return; }
     if (draft) { draft.set({ model, provider }); return; }
     if (!sid) return;
     const toast = useStore.getState().toast;
@@ -78,13 +81,14 @@ export function ModelPicker({ info: live, sid, draft }: { info?: SessionLiveInfo
     <div className="relative min-w-0 flex">
       <button onClick={() => setOpen(!open)} aria-expanded={open} aria-haspopup="menu" disabled={!sid && !draft} data-tip="Model for this thread"
         className="press inline-flex items-center gap-1.5 h-8 px-2 rounded-lg text-[12px] text-dust hover:text-moon hover:bg-ridge disabled:opacity-40 min-w-0 max-w-full overflow-hidden">
-        <span className="font-mono truncate min-w-0 max-w-36 sm:max-w-52"><span className="sm:hidden">{shortModel(info?.model ?? 'model')}</span><span className="hidden sm:inline">{info?.model ?? 'model'}</span></span>
+        <span className="font-mono truncate min-w-0 max-w-36 sm:max-w-52"><span className="sm:hidden">{blocked ? 'Choose model' : shortModel(info?.model ?? 'model')}</span><span className="hidden sm:inline">{blocked ? 'Choose model' : info?.model ?? 'model'}</span></span>
         {!draft && info?.reasoning_effort && <span className="label text-[9px] text-ash hidden sm:inline">{info.reasoning_effort}</span>}
         {info?.fast && <Zap size={11} className="text-halo flex-none" />}
         <ChevronDown size={11} className="flex-none" />
       </button>
       <Menu open={open} onClose={() => setOpen(false)} align="left" side="top" className="w-80 flex flex-col">
         <div className="px-2 pt-1.5 pb-2 space-y-2">
+
           <p className="label">Reasoning effort</p>
           <div className="flex gap-1">{EFFORTS.map(e => (
             <button key={e} onClick={() => draft ? draft.set({ effort: draft.effort === e ? undefined : e }) : sid && rpc.call('config.set', { session_id: sid, key: 'reasoning', value: e }).catch(toastError)} className={`press flex-1 h-7 rounded-md text-[12px] border ${info?.reasoning_effort === e ? 'border-tide/60 bg-tide/10 text-moon' : 'border-line text-dust hover:text-moon'}`}>{e}</button>

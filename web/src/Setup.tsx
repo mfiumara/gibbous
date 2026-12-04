@@ -1,6 +1,7 @@
 // First-run setup (#/setup): 1) install Hermes (official installer, live log) or do it yourself, 2) choose a model
 // (in-app sign-in, an API key, or a terminal command where Hermes only offers one), 3) the session import (Welcome).
 // Opens on its own while setup is incomplete (needsSetup in setup.ts); Settings → General links here later.
+import { assertModelProvider } from './providerPolicy';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Check, ChevronDown, ChevronRight, Copy, ExternalLink, KeyRound, LogIn, Settings2, SquareTerminal } from 'lucide-react';
 import { api, hermes as hermesApi } from './api';
@@ -185,6 +186,7 @@ function ModelStep({ os, configured, onDone, onCancel }: { os?: string; configur
   const useModel = async (f: Extract<Flow, { stage: 'confirm' }>, sure = false) => {
     setFlow({ stage: 'saving', choice: f.choice });
     try {
+      assertModelProvider(f.provider);
       const r = await hermesApi.post<{ ok: boolean; confirm_required?: boolean; confirm_message?: string }>('model/set', { scope: 'main', provider: f.provider, model: f.model, ...(sure ? { confirm_expensive_model: true } : {}) });
       if (r.confirm_required) { setFlow({ ...f, warning: r.confirm_message ?? 'This model is expensive.' }); return; }
       const s = await api.post<{ configured: boolean | null; hermes: { reason?: string } }>('/api/setup/check', {});

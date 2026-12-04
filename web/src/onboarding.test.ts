@@ -1,6 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { setupStep, needsSetup, appendLog, moreKeyProviders, pickModel, KEYS } from './onboarding.ts';
+import { setupStep, needsSetup, appendLog, moreKeyProviders, pickModel, KEYS, SIGN_INS } from './onboarding.ts';
+
+test('onboarding never offers Nous, including API-key catalog variants', () => {
+  assert.ok(!SIGN_INS.some(c => c.id === 'nous'));
+  assert.deepEqual(moreKeyProviders([{ slug: 'nous', name: 'Nous Portal', auth_type: 'api_key', key_env: 'NOUS_API_KEY' }]), []);
+});
 
 test('setupStep walks install → starting → model → done', () => {
   assert.equal(setupStep(undefined, false), 'starting');

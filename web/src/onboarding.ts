@@ -1,3 +1,5 @@
+import { isAllowedModelProvider } from './providerPolicy.ts';
+
 // First-run setup, pure parts (tested in onboarding.test.ts): which step to show, when to show it at all, the provider
 // choices, and the install log buffer. The screen is Setup.tsx; the server side is server/setup.ts.
 
@@ -38,7 +40,6 @@ export type Choice =
 export const SIGN_INS: Choice[] = [
   { kind: 'oauth', id: 'openai-codex', label: 'ChatGPT', blurb: 'Sign in with your ChatGPT Plus or Pro plan' },
   { kind: 'terminal', id: 'anthropic', label: 'Claude', blurb: 'Use your Claude Pro or Max plan', command: 'hermes auth add anthropic' },
-  { kind: 'oauth', id: 'nous', label: 'Nous Portal', blurb: 'Nous Research’s models, free tier included' },
 ];
 export const KEYS: Choice[] = [
   { kind: 'key', id: 'anthropic', label: 'Anthropic', blurb: 'Claude models, billed to your API account', envKey: 'ANTHROPIC_API_KEY', placeholder: 'sk-ant-…', url: 'https://console.anthropic.com/settings/keys' },
@@ -53,7 +54,7 @@ export interface OptionProvider { slug: string; name: string; auth_type?: string
 export function moreKeyProviders(providers: OptionProvider[]): Choice[] {
   const shown = new Set(KEYS.map(k => k.id)), seen = new Set<string>();
   return providers
-    .filter(p => p.auth_type === 'api_key' && p.key_env && !shown.has(p.slug) && !seen.has(p.slug) && (seen.add(p.slug), true))
+    .filter(p => isAllowedModelProvider(p.slug) && p.auth_type === 'api_key' && p.key_env && !shown.has(p.slug) && !seen.has(p.slug) && (seen.add(p.slug), true))
     .map(p => ({ kind: 'key' as const, id: p.slug, label: p.name, blurb: p.key_env!, envKey: p.key_env! }))
     .sort((a, b) => a.label.localeCompare(b.label, undefined, { sensitivity: 'base', numeric: true }));
 }

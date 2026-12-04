@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { api } from '../api';
 import { rpc } from '../rpc';
+import { usableModelProviders, assertModelProvider, isAllowedModelProvider } from '../providerPolicy';
 import { useStore, toastError, NONE } from '../store';
 import { Field, Segmented, Switch, inputCls, usePref, type Theme, type Density } from '../ui';
 import { Section, Row } from './common';
@@ -15,7 +16,7 @@ export function GeneralTab() {
   const [current, setCurrent] = useState<{ model?: string; provider?: string }>({});
   const [approvals, setApprovals] = useState<string>();
   useEffect(() => {
-    rpc.call('model.options', {}).then(r => { setProviders(r.providers.filter(p => p.authenticated !== false && p.models?.length)); setCurrent({ model: r.model, provider: r.provider }); }).catch(() => {});
+    rpc.call('model.options', {}).then(r => { setProviders(usableModelProviders(r.providers)); setCurrent({ model: r.model, provider: r.provider }); }).catch(() => {});
     rpc.call('config.get', { key: 'approvals.mode' }).then((r: any) => setApprovals(String(r?.value ?? r ?? 'smart')), () => {});
   }, []);
   const patch = (b: Record<string, unknown>) => api.patch('/api/settings', b).catch(toastError);
@@ -24,10 +25,12 @@ export function GeneralTab() {
   return <>
     <Section title="Agents">
       <Field label="Model for new threads" hint={`Default: ${current.model ?? '…'}${current.provider ? ` (${current.provider})` : ''}.`}>
-        <select className={inputCls} value={modelValue} onChange={e => { const [provider, model] = e.target.value ? e.target.value.split('\u0000') : ['', '']; patch({ provider, model }); }}>
-          <option value="">Use the default model</option>
+        <select className={inputCls} value={modelValue} onChange={e => { const [provider, model] = e.target.value ? e.target.value.split('\u0000') : ['', '']; try { assertModelProvider(provider || current.provider); } catch (e) { toastError(e); return; } patch({ provider, model }); }}>
+          <option value="" disabled={!isAllowedModelProvider(current.provider)}>Use the default model</option>
+          {!isAllowedModelProvider(settings.provider) && <option value={modelValue} disabled>Choose another provider (Nous Portal unavailable)</option>}
           {providers.map(p => <optgroup key={p.slug} label={p.name}>{p.models!.slice(0, 60).map(m => <option key={m} value={`${p.slug}\u0000${m}`}>{m}</option>)}</optgroup>)}
         </select>
+
       </Field>
     </Section>
     <Section title="Approvals" description="Your Hermes profile setting; it applies to the CLI and Discord too.">

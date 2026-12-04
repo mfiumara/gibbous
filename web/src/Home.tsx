@@ -1,6 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Menu, Folder, FolderPlus, Paperclip, ArrowUp, CornerLeftUp, GitBranch, ChevronDown, Server, KanbanSquare, History, CalendarClock, Users, Gauge } from 'lucide-react';
 import { api, type Project, type Thread } from './api';
+import { rpcFor } from './rpc';
+import { newThreadModel } from './providerPolicy';
 import { useStore, toastError, NONE } from './store';
 import { useAttachments, AttachmentChips, filesFrom, handOff } from './attachments';
 import { useCompletions } from './thread/completions';
@@ -94,9 +96,11 @@ export function Home({ projectId, host: hostParam, onAddProject }: { projectId?:
     setBusy(true);
     const sent = text;
     try {
+      // Resolve and validate before creating even an empty attachment/slash handoff thread.
+      const route = newThreadModel(host ? {} : md, useStore.getState().settings ?? {}, await rpcFor(host || undefined).call('model.options', {}));
       // With attachments or a /command the thread is created empty and its own composer sends it (one upload path, slash.exec).
       const files = att.files, viaComposer = files.length > 0 || text.trimStart().startsWith('/'), title = (text.split('\n')[0] || files[0]?.name || 'New thread').slice(0, 70);
-      const t = await api.post<Thread>('/api/threads', { ...(host ? {} : { model: md.model, provider: md.provider, effort: md.effort, ...(md.provider === 'agy' ? { runtime: 'agy' } : {}) }), projectId: host ? undefined : project?.id, space: project ? undefined : useStore.getState().activeSpace || undefined, host: host || undefined, prompt: viaComposer ? undefined : text, worktree: !host && canWorktree && worktree, base: base || undefined, title, autoTitle: true });
+      const t = await api.post<Thread>('/api/threads', { ...route, ...(!host ? { effort: md.effort } : {}), ...(!host && route.provider === 'agy' ? { runtime: 'agy' } : {}), projectId: host ? undefined : project?.id, space: project ? undefined : useStore.getState().activeSpace || undefined, host: host || undefined, prompt: viaComposer ? undefined : text, worktree: !host && canWorktree && worktree, base: base || undefined, title, autoTitle: true });
       if (viaComposer) { handOff(t.id, text, files); att.clear(); }
       setText(t => t === sent ? '' : t); // keep anything typed while it was sending
       go(`/t/${t.id}`);
