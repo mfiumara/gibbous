@@ -140,6 +140,7 @@ export const isCompacting = (kind: unknown) => kind === 'compacting' || kind ===
 export function reduce(t: Timeline, ev: HermesEvent): Timeline {
   const p = ev.payload ?? {};
   switch (ev.type) {
+    case 'user.message': return { ...t, items: [...t.items, { kind: 'user', id: uid('u'), text: String(p.text ?? '') }] };
     case 'message.start':
       return { ...t, running: true, status: undefined, turnStartedAt: t.running ? t.turnStartedAt : Date.now() };
     case 'thinking.delta':

@@ -5,7 +5,7 @@ import type { RpcMethods } from './hermes/contract';
 export type Method = keyof RpcMethods;
 export type Params<M extends Method> = RpcMethods[M] extends { params: infer P } ? P : never;
 export type Result<M extends Method> = RpcMethods[M] extends { result: infer R } ? R : never;
-export interface HermesEvent { type: string; session_id: string; payload: any; seq?: number }
+export interface HermesEvent { type: string; session_id: string; payload: any; seq?: number; event_id?: string }
 export interface RpcError { code: number; message: string; data?: unknown }
 
 // Hermes reaped the live (runtime) session id: re-attach via session.resume on the stored id.
@@ -69,7 +69,10 @@ export class Rpc {
     }
     // Server→client requests are answered by Gibbous's server (see orchestrator); browsers ignore them.
     if (m.id != null) return;
-    if (m.method === 'gibbous.event') return this.onGibbous(m.params.kind, m.params.data);
+    if (m.method === 'gibbous.event') {
+      if (m.params.kind === 'agyEvent') { const ev = m.params.data as HermesEvent; for (const l of this.sessionListeners.get(ev.session_id) ?? []) l(ev); }
+      return this.onGibbous(m.params.kind, m.params.data);
+    }
     if (m.method !== 'event') return;
     const ev = m.params as HermesEvent;
     if (ev.type === 'gateway.ready') {
