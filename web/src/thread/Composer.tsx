@@ -78,6 +78,7 @@ export function Composer({ sid, running, autoFocus, edit, onCancelEdit, onNotice
   // time when a turn ends, tab open or not. A Stop pauses the line. Image messages can't wait there (images attach to
   // the session), so they go into Hermes' own queue at once and show as a fixed card until the turn ends.
   const tid = draftKey;
+  const agy = useStore(s => s.threads.find(t => t.id === tid)?.runtime === 'agy');
   const queued = useStore(s => s.threads.find(t => t.id === tid)?.queue) ?? NONE as Queued[];
   const paused = useStore(s => !!s.threads.find(t => t.id === tid)?.queuePaused);
   // Hermes-held messages (with images) come from the server so the phone sees what the desktop sent, and back.
@@ -116,6 +117,12 @@ export function Composer({ sid, running, autoFocus, edit, onCancelEdit, onNotice
     haptic('send');
     setBusy(true);
     try {
+      if (agy && tid) {
+        if (files.length) throw new Error('Attachments are not supported in Antigravity threads yet');
+        if (running) await api.post(qUrl(), { text: body, shown: body });
+        else await api.post(`/api/threads/${tid}/send`, { text: body });
+        setText(''); setFiles([]); completions.clear(); return;
+      }
       if ((mode === 'btw' || mode === 'background') && !edit) {
         const r = await rpc.call(mode === 'btw' ? 'prompt.btw' : 'prompt.background', { session_id: sid, text: body });
         onSide?.(r.task_id, mode, body);
@@ -183,7 +190,7 @@ export function Composer({ sid, running, autoFocus, edit, onCancelEdit, onNotice
     }
   }
 
-  const stop = () => sid && rpc.call('session.interrupt', { session_id: sid }).catch(toastError);
+  const stop = () => agy && tid ? api.post(`/api/threads/${tid}/interrupt`).catch(toastError) : sid && rpc.call('session.interrupt', { session_id: sid }).catch(toastError);
   submitRef.current = submit;
   const listen = () => {
     if (listening) { stopDictation.current?.(); return; }
@@ -301,7 +308,7 @@ export function Composer({ sid, running, autoFocus, edit, onCancelEdit, onNotice
               {canDictate && <><div className="my-1 h-px bg-line" /><MenuItem icon={<Headphones />} onClick={() => { setHandsFree(!hf); setModeMenu(false); }} kbd={hf ? 'on' : 'off'}>Hands-free voice</MenuItem></>}
             </Menu>
           </div>
-          {sid && info !== undefined && <><ModelPicker info={info} sid={sid} /><ApprovalChip info={info} sid={sid} /></>}
+          {!agy && sid && info !== undefined && <><ModelPicker info={info} sid={sid} /><ApprovalChip info={info} sid={sid} /></>}
           <span className="ml-auto" />
           {(usage?.context_percent != null || compacting) && <ContextMeter usage={usage} compacting={compacting} />}
           {canDictate && <button onClick={listen} aria-label={listening ? 'Stop dictation' : 'Dictate'} aria-pressed={listening} data-tip={listening ? 'Listening… click to stop' : 'Dictate'}

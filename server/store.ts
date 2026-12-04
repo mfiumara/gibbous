@@ -56,7 +56,8 @@ export type ThreadRole = 'chat';
 export interface Thread {
   id: string; projectId?: string; title: string;
   autoTitle?: boolean;          // title is a placeholder from the first message; Hermes' AI title replaces it until renamed
-  sessionId: string;            // Hermes durable (stored) session id
+  sessionId: string;            // durable session id
+  runtime?: 'agy'; agyModel?: string;
   cwd: string;
   worktree?: { path: string; branch: string; base: string };
   role: ThreadRole;

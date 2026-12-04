@@ -17,6 +17,7 @@ import { openStateDb } from './subagents.ts';
 import { ToolShots } from './toolShots.ts';
 import { GIBBOUS_HOME } from './store.ts';
 import { defaultShell, shellArgs, sys } from './platform.ts';
+import { AgyRuntime, mapPermission, type TimelineEvent } from './agy.ts';
 
 export interface OpenRequest { id: string; method: string; params: any; threadId?: string; at: number; host?: string }
 
@@ -39,9 +40,42 @@ export class Orchestrator extends EventEmitter {
     this.timers.push(setInterval(() => this.syncSources().catch(e => console.error('[orch] sync', e.message ?? e)), 60_000));
     hc.on('ready', () => this.syncSources(5000).catch(() => {}));
     this.addClient('local', hc);
+    // ACP subprocesses cannot survive this server; keep the transcript and resume on the next send.
+    for (const t of state.threads) if (t.runtime === 'agy' && (t.status === 'running' || t.status === 'needs_input')) {
+      this.agyEvent(t, { type: 'message.complete', payload: { status: 'interrupted', text: '' } });
+      this.touch(t, { status: 'idle', error: undefined });
+    }
   }
   private timers: NodeJS.Timeout[] = [];
-  stop() { this.timers.forEach(clearInterval); for (const c of this.clients.values()) c.stop(); }
+  private agy = new Map<string, AgyRuntime>();
+  private agyOpening = new Map<string, Promise<string>>();
+  private agyPath(t: Thread) { return path.join(GIBBOUS_HOME, 'agy-history', `${t.id}.jsonl`); }
+  agyEvents(t: Thread): any[] { try { return fs.readFileSync(this.agyPath(t), 'utf8').trim().split('\n').filter(Boolean).map(s => JSON.parse(s)); } catch { return []; } }
+  private agyEvent(t: Thread, e: TimelineEvent) {
+    fs.mkdirSync(path.dirname(this.agyPath(t)), { recursive: true, mode: 0o700 });
+    const ev = { ...e, session_id: t.sessionId, event_id: newId('ev') };
+    fs.appendFileSync(this.agyPath(t), JSON.stringify(ev) + '\n', { mode: 0o600 });
+    this.changed('agyEvent', ev);
+  }
+  private openAgy(t: Thread): Promise<string> {
+    if (this.agy.has(t.id)) return Promise.resolve(t.sessionId);
+    const existing = this.agyOpening.get(t.id); if (existing) return existing;
+    const runtime = new AgyRuntime(t.cwd, e => this.agyEvent(t, e), (rpcId, params) => {
+      const id = newId('agyreq');
+      this.addRequest({ id, method: 'approval', params: { ...mapPermission(params), agyRpcId: rpcId }, threadId: t.id, at: Date.now() });
+    }, error => {
+      if (this.agy.get(t.id) !== runtime) return;
+      this.agy.delete(t.id);
+      for (const [id, r] of this.requests) if (r.threadId === t.id) this.requests.delete(id);
+      this.changed('requests');
+      if (t.status === 'running' || t.status === 'needs_input') { this.agyEvent(t, { type: 'error', payload: { message: error.message } }); this.touch(t, { status: 'error', error: error.message }); }
+    });
+    const p = runtime.open(t.cwd, t.sessionId || undefined, t.agyModel).then(sid => {
+      t.sessionId = sid; this.agy.set(t.id, runtime); save(); return sid;
+    }).catch(e => { runtime.close(); throw e; }).finally(() => this.agyOpening.delete(t.id));
+    this.agyOpening.set(t.id, p); return p;
+  }
+  stop() { this.timers.forEach(clearInterval); for (const c of this.clients.values()) c.stop(); for (const c of this.agy.values()) c.close(); this.agy.clear(); }
 
   // Every host's events and questions flow into the same thread state; replies go back on the same client.
   addClient(id: string, c: HermesClient) {
@@ -49,7 +83,7 @@ export class Orchestrator extends EventEmitter {
     c.on('ready', () => this.onReady(id));
     c.on('down', () => {
       for (const t of state.threads) if ((t.host ?? 'local') === id) { const l = this.live.get(t.sessionId); if (l) this.byLive.delete(l); this.live.delete(t.sessionId); }
-      for (const [rid, r] of this.requests) if ((r.host ?? 'local') === id) this.requests.delete(rid);
+      for (const [rid, r] of this.requests) if ((r.host ?? 'local') === id && this.thread(r.threadId ?? '')?.runtime !== 'agy') this.requests.delete(rid);
       this.changed('requests');
     });
     c.on('event', ev => this.onEvent(ev).catch(e => console.error('[orch] event', ev?.type, e)));
@@ -106,6 +140,7 @@ export class Orchestrator extends EventEmitter {
 
   // Attach Gibbous's connection to a thread's session; returns the live session id.
   attach(t: Thread): Promise<string> {
+    if (t.runtime === 'agy') return this.openAgy(t);
     if (t.readOnly) return Promise.reject(new Error(`this conversation belongs to ${t.source ?? 'another Hermes surface'}; it is read-only in Gibbous`));
     const cur = this.live.get(t.sessionId);
     if (cur) return Promise.resolve(cur);
@@ -191,10 +226,15 @@ export class Orchestrator extends EventEmitter {
     const r = this.requests.get(id);
     if (!r) throw new Error('request no longer open');
     if (r.method === 'connection') return this.answerConnection(r, result);
-    this.cl(r).respond(id, result);
+    const t = r.threadId ? this.thread(r.threadId) : undefined;
+    if (t?.runtime === 'agy') {
+      const choice = (result as any)?.choice;
+      if (!r.params.choices.includes(choice)) throw new Error('invalid permission choice');
+      const runtime = this.agy.get(t.id); if (!runtime) throw new Error('Antigravity session is not running');
+      runtime.answer(r.params.agyRpcId, choice);
+    } else this.cl(r).respond(id, result);
     this.requests.delete(id);
     this.changed('requests');
-    const t = r.threadId ? this.thread(r.threadId) : undefined;
     if (t && ![...this.requests.values()].some(x => x.threadId === t.id)) this.touch(t, { status: 'running' });
   }
 
@@ -315,7 +355,7 @@ export class Orchestrator extends EventEmitter {
   // ── threads ───────────────────────────────────────────────────────────
   async createThread(o: {
     projectId?: string; space?: string; title?: string; autoTitle?: boolean; prompt?: string; worktree?: boolean; base?: string;
-    cwd?: string; model?: string; provider?: string; effort?: string; profile?: string; host?: string;
+    cwd?: string; model?: string; provider?: string; effort?: string; profile?: string; host?: string; runtime?: 'agy';
   }): Promise<Thread> {
     const profile = o.profile ?? (state.settings.profile || undefined);
     const host = o.host && o.host !== 'local' ? o.host : undefined;
@@ -335,6 +375,14 @@ export class Orchestrator extends EventEmitter {
       worktree = await g.addWorktree(project.path, state.settings.worktreeRoot, await g.freeName(project.path, state.settings.worktreeRoot, g.slug(summary ?? title)), base);
       cwd = worktree.path;
       if (project.setupScript) await runScript(project.setupScript, cwd);
+    }
+    if (o.runtime === 'agy') {
+      if (host) throw new Error('Antigravity is only available on this computer');
+      const t: Thread = { id: newId('th'), projectId: project?.id, title: summary ?? title, sessionId: '', cwd, worktree, runtime: 'agy', agyModel: o.model, role: 'chat', status: 'idle', createdAt: Date.now(), updatedAt: Date.now(), seenAt: Date.now() };
+      await this.openAgy(t);
+      state.threads.unshift(t); save(); this.changed('thread', t);
+      if (o.prompt) await this.send(t, o.prompt);
+      return t;
     }
     const model = o.model ?? state.settings.model;
     const provider = o.model ? o.provider : state.settings.provider;
@@ -521,6 +569,28 @@ export class Orchestrator extends EventEmitter {
   }
 
   async send(t: Thread, text: string, o: { queued?: boolean } = {}) {
+    if (t.runtime === 'agy') {
+      if (t.status === 'running' || t.status === 'needs_input') throw new Error('Antigravity is already running');
+      this.touch(t, { status: 'running', error: undefined });
+      try { await this.openAgy(t); } catch (e: any) { this.touch(t, { status: 'error', error: e.message ?? String(e) }); throw e; }
+      const runtime = this.agy.get(t.id)!;
+      this.agyEvent(t, { type: 'user.message', payload: { text } });
+      this.agyEvent(t, { type: 'message.start', payload: {} });
+      let answer = '';
+      // Updates stream independently; the prompt response ends the turn.
+      void runtime.prompt(text).then(r => {
+        if (this.agy.get(t.id) !== runtime) return;
+        const events = this.agyEvents(t); const start = events.findLastIndex(e => e.type === 'message.start');
+        answer = events.slice(start + 1).filter(e => e.type === 'message.delta').map(e => e.payload.text).join('');
+        const interrupted = r.stopReason === 'cancelled';
+        for (const [id, request] of this.requests) if (request.threadId === t.id) this.requests.delete(id);
+        this.changed('requests');
+        this.agyEvent(t, { type: 'message.complete', payload: { text: answer, status: interrupted ? 'interrupted' : 'complete' } });
+        this.touch(t, { status: 'idle', lastText: answer.slice(-4000) });
+        this.turnEnded(t, interrupted ? 'interrupted' : 'complete');
+      }).catch(e => { if (this.agy.get(t.id) === runtime) { this.agyEvent(t, { type: 'error', payload: { message: e.message } }); this.touch(t, { status: 'error', error: e.message }); } });
+      return;
+    }
     this.touch(t, { status: 'running', error: undefined });
     try {
       await this.withLive(t, sid => this.cl(t).call('prompt.submit', { session_id: sid, text, ...(o.queued ? { queued: true } : {}) }));
@@ -531,6 +601,7 @@ export class Orchestrator extends EventEmitter {
   }
 
   async interrupt(t: Thread) {
+    if (t.runtime === 'agy') { this.agy.get(t.id)?.cancel(); return; }
     await this.withLive(t, sid => this.cl(t).call('session.interrupt', { session_id: sid }));
   }
 
@@ -540,6 +611,7 @@ export class Orchestrator extends EventEmitter {
       if (p) await g.removeWorktree(p.path, t.worktree, false);
     }
     const sid = this.liveId(t);
+    if (t.runtime === 'agy') { this.agy.get(t.id)?.close(); this.agy.delete(t.id); }
     if (sid) await this.cl(t).call('session.close', { session_id: sid }).catch(() => {});
     this.live.delete(t.sessionId);
     if (sid) this.byLive.delete(sid);
