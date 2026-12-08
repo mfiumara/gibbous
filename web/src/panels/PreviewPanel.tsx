@@ -1,7 +1,8 @@
 // Preview of a dev server the agent (or you) started. Opens itself on Hermes' preview.open events.
 import { useEffect, useState } from 'react';
 import { RotateCw, ExternalLink, Globe } from 'lucide-react';
-import { IconButton, Empty, inputCls } from '../ui';
+import { IconButton, Empty, Button, inputCls } from '../ui';
+import { api } from '../api';
 
 const isLocal = (u: string) => { try { return ['localhost', '127.0.0.1', '0.0.0.0', '[::1]'].includes(new URL(u).hostname); } catch { return false; } };
 
@@ -9,6 +10,15 @@ export function PreviewPanel({ url, setUrl, suggestions }: { url?: string; setUr
   const [draft, setDraft] = useState(url ?? '');
   const [n, setN] = useState(0);
   useEffect(() => { setDraft(url ?? ''); }, [url]);
+  // Sites that refuse to be framed (X-Frame-Options / frame-ancestors) would just stay blank white: ask first.
+  const [blocked, setBlocked] = useState<{ url: string; host: string } | null>(null);
+  useEffect(() => {
+    if (!url || isLocal(url)) return;
+    let live = true;
+    api.get<{ blocked: boolean; host?: string }>(`/api/preview/frame?url=${encodeURIComponent(url)}`)
+      .then(r => { if (live) setBlocked(r.blocked ? { url, host: r.host ?? '' } : null); }, () => {});
+    return () => { live = false; };
+  }, [url, n]);
   // A localhost URL only resolves on the Mac itself; over the tailnet the phone would load its own localhost.
   const remote = url && isLocal(url) && !['localhost', '127.0.0.1'].includes(location.hostname);
   const go = (u: string) => setUrl(/^https?:\/\//.test(u) ? u : `http://${u}`);
@@ -28,6 +38,11 @@ export function PreviewPanel({ url, setUrl, suggestions }: { url?: string; setUr
       ) : remote ? (
         <Empty title="This preview runs on your Mac">
           <p><span className="font-mono">{url}</span> is only reachable on the Mac. Open it there, or expose it with <span className="font-mono">tailscale serve</span>.</p>
+        </Empty>
+      ) : blocked?.url === url ? (
+        <Empty title="This site can't be shown here">
+          <p><span className="font-mono">{blocked.host}</span> doesn't allow other apps to embed it{blocked.host !== new URL(url).host ? ' (it sends you to a sign-in page first)' : ''}. Open it in your browser instead.</p>
+          <Button size="sm" onClick={() => window.open(url, '_blank')}><ExternalLink size={13} />Open in browser</Button>
         </Empty>
       ) : <iframe key={n} src={url} title="Preview" className="flex-1 bg-white" sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-modals" />}
     </div>
