@@ -12,6 +12,7 @@ import { ensureBackend, upstreamUrl, restGet, HermesClient, HermesMissing, type 
 import { Installer, detectHermes, hermesVersion, modelState, installerCommand, manualInstallCommand, setupOs, INSTALL_DOCS, type InstallResult, type ModelState } from './setup.ts';
 import { ensureRemoteBackend, closeHost, testHost, findLogin, hostNotices } from './hosts.ts';
 import { Orchestrator, toolShots } from './orchestrator.ts';
+import { previewFrame } from './previewFrame.ts';
 import { state, save, saveNow, backup, restore, secret, newId, readJson, GIBBOUS_HOME, type Host } from './store.ts';
 import * as kanban from './kanban.ts';
 import { unreadCount, openHumanTask, humanTasks, addHumanTasks, patchHumanTask, removeHumanTask, completeHumanTask, taskNotifier } from './humanTasks.ts';
@@ -849,6 +850,11 @@ async function handle(req: http.IncomingMessage, res: http.ServerResponse) {
       if (!fs.existsSync(f)) throw new HttpError(404, 'this share link was removed');
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; img-src data: https:; font-src data:", 'X-Robots-Tag': 'noindex', 'Referrer-Policy': 'no-referrer' });
       fs.createReadStream(f).pipe(res);
+      return;
+    }
+    if (u.pathname === '/api/preview/frame') {
+      if (!authed(req)) throw new HttpError(401, 'login required');
+      res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify(await previewFrame(u.searchParams.get('url') ?? '')));
       return;
     }
     if (u.pathname === '/api/image') {
