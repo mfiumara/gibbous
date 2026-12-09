@@ -153,7 +153,8 @@ function Connection({ r }: { r: OpenRequest }) {
           <input key={f.name} type={f.secret ? 'password' : 'text'} autoComplete="off" placeholder={f.prompt || f.name} defaultValue={f.default} className={inputCls}
             onChange={e => setEnv(v => ({ ...v, [t.name]: { ...v[t.name], [f.name]: e.target.value } }))} />)}
         {t.state !== 'connected' && t.state !== 'skipped' && <div className="flex flex-wrap gap-2 pt-0.5">
-          {!install && open && t.connect_url && <a href={t.connect_url} target="_blank" rel="noreferrer" onClick={() => haptic('allow')}
+          {/* MCP servers (OAuth-authorized) get their sign-in link too, once Hermes has minted it ("initiated"). */}
+          {open && t.connect_url && (!install || t.state === 'initiated') && <a href={t.connect_url} target="_blank" rel="noreferrer" onClick={() => haptic('allow')}
             className="press inline-flex items-center gap-1.5 h-7 px-3 rounded-md bg-halo text-basalt text-[12.5px] font-semibold">Sign in to {label(t)} <ExternalLink size={12} /></a>}
           {!install && (t.state === 'failed' || t.state === 'expired') && <Button size="sm" tone="halo" disabled={busy} onClick={() => send({ retry: t.name })}>Try again</Button>}
           {install && (t.state === 'pending' || t.state === 'failed') && <Button size="sm" tone="halo" disabled={busy} onClick={() => row(t, 'approved')}>{t.state === 'failed' ? 'Try again' : t.action === 'enable' ? 'Enable' : t.action === 'authorize' ? 'Authorize' : 'Install'}</Button>}
