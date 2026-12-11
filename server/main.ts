@@ -35,6 +35,7 @@ import { sessionDirs } from './sessionDirs.ts';
 import { foreignOrigins } from './foreignOrigins.ts';
 import { openingMessage } from './titles.ts';
 import { liveBranch, prBadges, threadPrs, refreshPrs } from './prs.ts';
+import { prLinkStates } from './prLinks.ts';
 import { threadLinear, refreshLinear } from './linear.ts';
 import { MAX_QUEUE, MAX_TEXT as MAX_QUEUE_TEXT } from './queue.ts';
 import { sys, isInside, badFolderName, downloadsDir, revealCommand, launch, mediaAllowed, serviceInfo, exitSignals, hermesHome, knownHermesBins } from './platform.ts';
@@ -594,6 +595,8 @@ route('POST', '/api/threads/:id/git', async (p, b) => {
   try { await act[b.action](); } catch (e: any) { return { ok: false, error: e.message, info: await g.info(t.cwd, t.worktree?.base) }; }
   return { ok: true, info: await g.info(t.cwd, t.worktree?.base) };
 });
+// The status glyph before PR links in replies: any github.com PR, tracked ones answered from the poller's memory.
+route('POST', '/api/prs/links', async (_, b) => { try { return await prLinkStates(b?.urls, () => Object.values(threadPrs()).flat()); } catch (e) { throw new HttpError(400, (e as Error).message); } });
 route('GET', '/api/threads/:id/pr', async p => { const t = thr(p.id); return { prs: threadPrs()[t.id] ?? [], pr: await g.prStatus(t.cwd, await g.currentBranch(t.cwd)).catch(() => null) }; });
 route('POST', '/api/threads/:id/fix-ci', async p => {
   const t = thr(p.id);
