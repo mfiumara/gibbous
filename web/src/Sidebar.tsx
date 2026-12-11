@@ -1,7 +1,7 @@
 import { LimitsMini } from './Limits';
 import { useCorner } from './corner';
 import { createContext, memo, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { Plus, History, Settings, ChevronDown, FolderPlus, Archive, Search, ArchiveRestore, Users, Server, Laptop, Pin, PinOff, Pencil, CalendarClock, KanbanSquare, X, ListFilter, Check, MoreHorizontal, ArrowUp, ArrowDown, EyeOff, GripVertical, GitPullRequest, GitMerge, GitPullRequestClosed, GitPullRequestDraft, Trash2, UserCheck, Layers, Gauge } from 'lucide-react';
+import { Plus, History, Settings, ChevronDown, FolderPlus, Archive, Search, ArchiveRestore, Users, Server, Laptop, Pin, PinOff, Pencil, CalendarClock, KanbanSquare, X, ListFilter, Check, MoreHorizontal, ArrowUp, ArrowDown, EyeOff, GripVertical, GitPullRequest, GitMerge, GitPullRequestClosed, GitPullRequestDraft, Trash2, UserCheck, Layers, Gauge, ListTodo } from 'lucide-react';
 import { LinearState, primaryIssue } from './LinearCard';
 import type { LinearIssue } from '../../server/linear';
 import { useStore, toastError, archiveWithUndo, deleteWithUndo, isUnread, NONE } from './store';
@@ -376,10 +376,10 @@ export function Sidebar({ route, onAddProject }: { route: Route; onAddProject():
   const activeId = route.name === 'thread' ? route.id : undefined;
   const status = !connected ? { cls: 'bg-oxide', text: 'Reconnecting' } : !hermesReady ? { cls: 'bg-halo animate-pulse', text: missing ? 'Hermes not installed' : 'Hermes starting' } : null;
 
-  const nav = (href: string, icon: React.ReactNode, label: string, active: boolean, badge?: number) => (
+  const nav = (href: string, icon: React.ReactNode, label: string, active: boolean, badge?: number, countStyle: 'badge' | 'plain' = 'badge') => (
     <a href={href} onClick={close} aria-current={active ? 'page' : undefined} className={`${rowCls(active)} px-3 py-1.5 pointer-coarse:py-2.5`}>
       {icon}<span className="flex-1">{label}</span>
-      {!!badge && <span className="min-w-5 h-5 px-1.5 grid place-items-center rounded-full bg-halo text-[#1a1408] text-[11px] font-bold animate-pop">{badge}</span>}
+      {!!badge && <span className={countStyle === 'plain' ? 'text-[11px] text-ash tabular-nums' : 'min-w-5 h-5 px-1.5 grid place-items-center rounded-full bg-halo text-[#1a1408] text-[11px] font-bold animate-pop'}>{badge}</span>}
     </a>
   );
 
@@ -536,6 +536,7 @@ export function Sidebar({ route, onAddProject }: { route: Route; onAddProject():
           className={`press group relative flex items-center gap-2.5 rounded-lg text-[13.5px] w-full px-3 py-1.5 pointer-coarse:py-2.5 ${showArchived ? 'text-tide bg-tide/10 hover:bg-tide/15' : 'text-dust hover:text-moon hover:bg-ridge/55'}`}>
           <Archive size={15} /><span className="flex-1 text-left">{showArchived ? 'Viewing archived' : 'Archived'}</span>{showArchived && <X size={14} className="opacity-70" />}
         </button>}
+        {corner.includes('todos') && nav('#/todos', <ListTodo size={15} />, 'To-dos', route.name === 'todos' || route.name === 'inbox', threads.filter(t => belongs(t) && t.status !== 'archived').reduce((n, t) => n + humanTasks(t).filter(task => task.doneAt == null).length, 0), 'plain')}
         {corner.includes('kanban') && nav('#/kanban', <KanbanSquare size={15} />, 'Kanban', route.name === 'kanban')}
         {corner.includes('automations') && nav('#/automations', <CalendarClock size={15} />, 'Automations', route.name === 'automations')}
         {corner.includes('rooms') && nav('#/rooms', <Users size={15} />, 'Rooms', route.name === 'rooms')}

@@ -67,6 +67,7 @@ export interface Thread {
   // Imported from another surface (Discord, Telegram, CLI, Paseo, cron…). Another process owns that
   // session, so Gibbous only reads it; "Continue in Gibbous" copies it into a thread Gibbous owns.
   source?: string; readOnly?: boolean;
+  todoScan?: { at: number; key: string };
   humanTasks?: import('./humanTasks.ts').HumanTask[];
   humanTask?: { text: string; at: number; by: 'user' | 'agent'; doneAt?: number }; // legacy backups
   pinned?: boolean;                     // shown at the top of the sidebar
@@ -93,6 +94,7 @@ export interface Settings {
   syncSources: string[];        // Hermes session sources mirrored into the sidebar automatically (e.g. discord)
   notify: Record<NotifyKind, boolean>; // which events push to devices
   snippets: { name: string; text: string }[];   // saved prompts, inserted with ;name in any composer
+  autoTodos: boolean;
   autoArchiveDays: number;      // 0 = never; idle chat threads older than this archive themselves
   monthlyBudgetUsd: number;     // 0 = no alert; notify once a month when Hermes spend crosses it
 }
@@ -106,7 +108,7 @@ export interface State {
 }
 
 const FILE = path.join(GIBBOUS_HOME, 'state.json');
-const defaultSettings = (): Settings => ({ spaces: [], model: '', provider: '', profile: '', worktreeRoot: path.join(GIBBOUS_HOME, 'worktrees'), syncSources: [], notify: { input: true, done: true, failure: true }, snippets: [], autoArchiveDays: 0, monthlyBudgetUsd: 0 });
+const defaultSettings = (): Settings => ({ spaces: [], model: '', provider: '', profile: '', worktreeRoot: path.join(GIBBOUS_HOME, 'worktrees'), syncSources: [], notify: { input: true, done: true, failure: true }, snippets: [], autoTodos: true, autoArchiveDays: 0, monthlyBudgetUsd: 0 });
 
 // Gibbous used to run its own task board (tasks, plans, playbooks, board schedules, coordinator/worker threads).
 // That moved to Hermes' kanban: drop those keys and turn every leftover agent thread into a plain chat, keeping

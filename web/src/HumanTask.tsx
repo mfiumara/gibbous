@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
-import { Check, UserCheck, X, Pencil, Plus, ChevronDown } from 'lucide-react';
+import { Check, UserCheck, X, Pencil, Plus, ChevronDown, Sparkles, Bot } from 'lucide-react';
 import { api, type Thread } from './api';
-import { toastError } from './store';
+import { toastError, useStore } from './store';
 import { Modal, NO_PREDICT, Fold } from './ui';
 import { humanTasks, type HumanTask } from '../../server/humanTasks';
 
@@ -37,12 +37,25 @@ export function TaskCheck({ thread, task }: { thread: Thread; task: HumanTask })
 const LEAD = /^((?:#\d+|[A-Z][\w-]*)(?:\s+[\w#.-]+){0,2}):\s+(.+)$/s;
 export const splitTask = (text: string) => { const m = LEAD.exec(text.trim()); return m && m[1].length <= 24 ? { tag: m[1], body: m[2] } : { tag: '', body: text.trim() }; };
 // Links and long tokens (URLs, ENV_NAMES) shown short and clickable instead of wrapping the card into a column.
-function TaskText({ text }: { text: string }) {
+export function TaskText({ text }: { text: string }) {
   return <>{text.split(/(https?:\/\/\S+|(?:github\.com|[\w-]+\.vercel\.app)\/\S+)/g).map((part, i) => {
     if (!(i % 2)) return <span key={i} className="[overflow-wrap:anywhere]">{part}</span>;
     const url = part.replace(/[).,;]+$/, ''), tail = part.slice(url.length);
     return <span key={i}><a href={url.startsWith('http') ? url : `https://${url}`} target="_blank" rel="noreferrer" onClick={e => e.stopPropagation()} className="text-tide hover:underline break-all">{url.replace(/^https?:\/\//, '').replace(/^github\.com\/[^/]+\/[^/]+\//, '').slice(0, 32)}</a>{tail}</span>;
   })}</>;
+}
+
+export async function removeTaskWithUndo(thread: Thread, task: HumanTask) {
+  try {
+    await api.del(`/api/threads/${thread.id}/human-tasks/${task.id}`);
+    useStore.getState().toast({ title: 'To-do removed', action: { label: 'Undo', run: () => { api.post(`/api/threads/${thread.id}/human-tasks/${task.id}/restore`).catch(toastError); } } });
+  } catch (e) { toastError(e); }
+}
+
+export function TaskSource({ task }: { task: HumanTask }) {
+  if (task.by === 'user') return null;
+  const label = task.by === 'auto' ? 'Picked up from the agent’s reply' : 'Filed by the agent';
+  return <span data-tip={label} aria-label={label} className="flex-none text-ash">{task.by === 'auto' ? <Sparkles size={12} /> : <Bot size={12} />}</span>;
 }
 
 function TaskRow({ thread, task, n }: { thread: Thread; task: HumanTask; n?: number }) {
@@ -62,9 +75,10 @@ function TaskRow({ thread, task, n }: { thread: Thread; task: HumanTask; n?: num
           {tag && <span className="block mb-0.5 font-mono text-[10.5px] tracking-tight text-ash">{n != null && <span className="text-dust tabular-nums mr-1.5">{n}.</span>}{tag}</span>}
           <span className={open ? '' : 'line-clamp-2'}>{n != null && !tag && <span className="font-mono text-[11px] text-ash tabular-nums mr-1.5">{n}.</span>}<TaskText text={body} /></span>
         </button>}
+    <TaskSource task={task} />
     {!edit && <div className="absolute right-1.5 top-1.5 flex rounded-md bg-basalt/95 shadow-[0_0_0_1px_var(--color-line)] opacity-0 group-hover/task:opacity-100 group-focus-within/task:opacity-100 pointer-coarse:hidden transition-opacity">
       <button aria-label={`Edit task: ${task.text}`} onClick={() => { setText(task.text); setEdit(true); }} className="press size-6 grid place-items-center text-ash hover:text-moon"><Pencil size={11} /></button>
-      <button aria-label={`Remove task: ${task.text}`} onClick={() => api.del(`/api/threads/${thread.id}/human-tasks/${task.id}`).catch(toastError)} className="press size-6 grid place-items-center text-ash hover:text-oxide"><X size={12} /></button>
+      <button aria-label={`Remove task: ${task.text}`} onClick={() => removeTaskWithUndo(thread, task)} className="press size-6 grid place-items-center text-ash hover:text-oxide"><X size={12} /></button>
     </div>}
   </li>;
 }
