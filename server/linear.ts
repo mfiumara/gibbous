@@ -9,7 +9,7 @@ import { execFile } from 'node:child_process';
 import path from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
 import { state } from './store.ts';
-import { sessionLineage } from './prHistory.ts';
+import { sessionLineage, ScanCache } from './prHistory.ts';
 import { openStateDb } from './subagents.ts';
 import { hermesPython } from './limits.ts';
 
@@ -105,7 +105,7 @@ function query(ids: string[]): Promise<{ keys: string[]; issues: LinearIssue[] }
   });
 }
 
-const history = new LinearHistory();
+const history = new LinearHistory(), scanned = new ScanCache<Map<string, number>>();
 let keys = new Set<string>(), keysAt = 0;
 let lists: Record<string, LinearIssue[]> = {};
 let inflight: Promise<void> | undefined;
@@ -119,9 +119,10 @@ export function refreshLinear(onChange: (lists: Record<string, LinearIssue[]>) =
     const db = openStateDb();
     if (!db) return;
     const per = new Map<string, string[]>();
-    for (const t of state.threads) {
-      if (t.host || !t.sessionId || t.status === 'archived') continue;
-      const found = history.scan(db, t.sessionId, keys);
+    const live = state.threads.filter(t => !t.host && t.sessionId && t.status !== 'archived');
+    const scans = await scanned.each(live, [...keys].join(), t => history.scan(db, t.sessionId, keys));
+    for (const t of live) {
+      const found = new Map(scans.get(t.id));
       const b = t.worktree && branchIssue(t.worktree.branch, keys);
       if (b && !found.has(b)) found.set(b, 0);
       if (found.size) per.set(t.id, [...found].sort((a, b) => b[1] - a[1]).map(([k]) => k).slice(0, 8));

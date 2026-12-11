@@ -73,3 +73,26 @@ export class PrHistory {
 export function ownsPr(ref: PrRef, author: string | undefined, login: string | undefined) {
   return ref.created || (!!login && author?.toLowerCase() === login.toLowerCase());
 }
+
+/** Let the event loop breathe between chunks of synchronous SQLite work: one long pass used to freeze the whole server
+ *  (every request, every message send) for a second or more. */
+export const yieldLoop = () => new Promise<void>(r => setImmediate(r));
+/** Re-scan a thread's transcript only when it changed since the last pass (or is mid-turn); a full pass every 30 minutes
+ *  covers anything that slipped past updatedAt. The lineage query alone costs ~5 ms per thread, × hundreds of threads. */
+export class ScanCache<R> {
+  private seen = new Map<string, { at: number; tag: string; r: R }>();
+  private fullAt = 0;
+  async each<T extends { id: string; updatedAt: number; status: string }>(threads: T[], tag: string, scan: (t: T) => R): Promise<Map<string, R>> {
+    const full = Date.now() - this.fullAt > 30 * 60_000, out = new Map<string, R>();
+    let n = 0;
+    for (const t of threads) {
+      const c = this.seen.get(t.id);
+      if (!full && c && c.at === t.updatedAt && c.tag === tag && t.status !== 'running' && t.status !== 'needs_input') { out.set(t.id, c.r); continue; }
+      const r = scan(t);
+      this.seen.set(t.id, { at: t.updatedAt, tag, r }); out.set(t.id, r);
+      if (++n % 8 === 0) await yieldLoop();
+    }
+    if (full) this.fullAt = Date.now();
+    return out;
+  }
+}
