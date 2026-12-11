@@ -2,7 +2,7 @@
 import http from 'node:http';
 import fs from 'node:fs';
 import { spaceName, assignSpace } from './spaces.ts';
-import { findAgy, AGY_MODELS } from './agy.ts';
+import { findAgy, liveAgyModels } from './agy.ts';
 import path from 'node:path';
 import os from 'node:os';
 import { execFileSync, execFile } from 'node:child_process';
@@ -273,7 +273,7 @@ async function readBody(req: http.IncomingMessage): Promise<any> {
 function publicState() {
   return {
     projects: state.projects, threads: state.threads.map(t => ({ ...t, prs: threadPrs()[t.id] ?? [], pr: prBadges()[t.id] ?? null })), settings: state.settings,
-    gatewayReplies: gatewayAvailable(), hosts: hostStatus(), agy: { installed: !!findAgy(), models: AGY_MODELS },
+    gatewayReplies: gatewayAvailable(), hosts: hostStatus(), agy: { installed: !!findAgy(), models: liveAgyModels() },
     requests: [...orch.requests.values()], hermes: { ready: hc.ready, port: backend?.port, ...health, ...setupPublic() },
     tailnetUrl: ts.host ? `https://${ts.host}:${process.env.GIBBOUS_TS_PORT ?? 8444}` : null,
     tailnetLogin: ts.host ? `https://${ts.host}:${process.env.GIBBOUS_TS_PORT ?? 8444}/login?token=${secret.accessToken}` : null,
