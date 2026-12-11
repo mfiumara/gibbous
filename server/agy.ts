@@ -6,6 +6,24 @@ import path from 'node:path';
 import { homedir } from 'node:os';
 
 export const AGY_MODELS = ['gemini-4-hydrogen-high', 'gemini-4-hydrogen-xhigh', 'gemini-4-hydrogen-medium', 'gemini-4-hydrogen-low'];
+/** `agy models` prints "<id>\t<name>" per line (after a "Fetching…" line); the ids are what ACP's session/set_model takes. */
+export const parseAgyModels = (out: string) => out.split('\n').map(l => l.split('\t')[0].trim()).filter(id => /^[\w.-]+$/.test(id) && /\t/.test(out));
+// Which models agy offers depends on the account's plan (Neon/Carbon need a paid Google AI plan), so ask agy rather than
+// hardcode it: refreshed in the background at most every 10 minutes, last good answer kept while agy is unreachable.
+let agyModels = { list: AGY_MODELS, at: 0, busy: false };
+export function liveAgyModels(): string[] {
+  const bin = findAgy();
+  if (bin && !agyModels.busy && Date.now() - agyModels.at > 10 * 60_000) {
+    agyModels.busy = true;
+    let out = '';
+    const p = spawn(bin, ['models'], { stdio: ['ignore', 'pipe', 'ignore'] });
+    const kill = setTimeout(() => p.kill(), 30_000);
+    p.stdout.on('data', d => { out += d; });
+    p.on('close', () => { clearTimeout(kill); const list = parseAgyModels(out); agyModels = { list: list.length ? list : agyModels.list, at: Date.now(), busy: false }; });
+    p.on('error', () => { clearTimeout(kill); agyModels = { ...agyModels, at: Date.now(), busy: false }; });
+  }
+  return agyModels.list;
+}
 export function findAgy() {
   for (const dir of [...(process.env.PATH ?? '').split(path.delimiter), path.join(homedir(), '.local/bin')]) {
     const f = path.join(dir, process.platform === 'win32' ? 'agy.exe' : 'agy');
