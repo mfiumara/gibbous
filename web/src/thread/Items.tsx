@@ -2,7 +2,8 @@ import { Children, memo, useDeferredValue, useEffect, useMemo, useRef, useState,
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import rehypeHighlight from 'rehype-highlight';
-import { ChevronRight, FileText, FilePen, Terminal, Search, Globe, Bot, Wrench, Brain, ListTodo, Pencil, Image, Code2, Copy, Check, History, Paperclip, Volume2, Download, Maximize2, ImageOff, GitFork } from 'lucide-react';
+import { ChevronRight, FileText, FilePen, Terminal, Search, Globe, Bot, Wrench, Brain, ListTodo, Pencil, Image, Code2, Copy, Check, History, Paperclip, Volume2, Download, Maximize2, ImageOff, GitFork, GitPullRequest, GitPullRequestDraft, GitMerge, GitPullRequestClosed } from 'lucide-react';
+import { prLinkUrl, usePrLink } from '../prLinks';
 import { canSpeak, speak } from '../voice';
 import { parseUserText, type Item } from './timeline';
 import { DiffView } from '../panels/DiffView';
@@ -80,6 +81,20 @@ function taskKey(text: string) {
   return `t${h.toString(36)}${s.length.toString(36)}`;
 }
 
+// GitHub's own state icons before a PR link in a reply, coloured like the PR card. Nothing until the state is known.
+const PR_GLYPH = {
+  open: { Icon: GitPullRequest, cls: 'text-sprout', word: 'Open' },
+  draft: { Icon: GitPullRequestDraft, cls: 'text-ash', word: 'Draft' },
+  merged: { Icon: GitMerge, cls: 'text-[#b8a6e0]', word: 'Merged' },
+  closed: { Icon: GitPullRequestClosed, cls: 'text-oxide/80', word: 'Closed without merging' },
+} as const;
+function PrGlyph({ url }: { url: string }) {
+  const pr = usePrLink(url);
+  if (!pr) return null;
+  const { Icon, cls, word } = PR_GLYPH[pr.state];
+  return <span data-pr-state={pr.state} data-tip={pr.title ? `${word} · ${pr.title}` : word} aria-label={word} className={`inline-block mr-[3px] align-[-2px] ${cls}`}><Icon size={13} strokeWidth={2.2} /></span>;
+}
+
 export const Markdown = memo(function Markdown({ text: live, taskThread, checkThread }: { text: string; taskThread?: string; checkThread?: string }) {
   const text = useDeferredValue(live);
   const action = (children: ReactNode) => taskThread ? <button type="button" aria-label="Add to For me" className="reply-task-action press" onClick={e => { e.stopPropagation(); addReplyTask(taskThread, nodeText(children)); }}>+ For me</button> : null;
@@ -98,6 +113,7 @@ export const Markdown = memo(function Markdown({ text: live, taskThread, checkTh
       // Links into Gibbous's own file routes open in the viewer: a new window would be a browser without the session.
       a: ({ node: _n, ...p }) => /^\/api\/(media|image)\?/.test(String(p.href ?? ''))
         ? <a {...p} onClick={e => { e.preventDefault(); viewMedia(String(p.href), baseName(new URLSearchParams(String(p.href).split('?')[1]).get('path') ?? '')); }} />
+        : prLinkUrl(p.href) ? <a {...p} target="_blank" rel="noreferrer"><PrGlyph url={prLinkUrl(p.href)!} />{p.children}</a>
         : <a {...p} target="_blank" rel="noreferrer" />,
       img: ({ node: _n, src, alt }) => <img src={imageSrc(String(src ?? ''))} alt={alt ?? ''} loading="lazy" className="cursor-zoom-in" onClick={() => viewMedia(imageSrc(String(src ?? '')), alt || String(src ?? '').split('/').pop())} />,
       // Agents write line breaks inside table cells as `<br>` (Markdown has no other way); raw HTML stays off.
