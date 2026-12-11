@@ -67,7 +67,7 @@ export const BINDINGS: Binding<Actions>[] = [
   ...['j', 'C-n'].map(keys => ({ keys, when: ['overlay'] as Scope[], group: MOVE, help: 'In an open menu, next item', run: (a: Actions) => a.move(1) })),
   ...['k', 'C-p'].map(keys => ({ keys, when: ['overlay'] as Scope[], group: MOVE, help: 'In an open menu, previous item', run: (a: Actions) => a.move(-1) })),
   { keys: 'g h', group: GO, help: 'Home', run: a => a.go('/') },
-  { keys: 'g i', group: GO, help: 'Inbox', run: a => a.go('/inbox') },
+  { keys: 'g i', group: GO, help: 'To-dos', run: a => a.go('/todos') },
   { keys: 'g b', group: GO, help: 'Board of this thread\'s project (or the first project)', run: a => a.board() },
   { keys: 'g r', group: GO, help: 'Rooms', run: a => a.go('/rooms') },
   { keys: 'g a', group: GO, help: 'Automations', run: a => a.go('/automations') },

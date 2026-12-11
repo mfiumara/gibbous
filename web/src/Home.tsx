@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { Menu, Folder, FolderPlus, Paperclip, ArrowUp, CornerLeftUp, GitBranch, ChevronDown, Server, KanbanSquare, History, CalendarClock, Users, Gauge } from 'lucide-react';
+import { Menu, Folder, FolderPlus, Paperclip, ArrowUp, CornerLeftUp, GitBranch, ChevronDown, Server, KanbanSquare, History, CalendarClock, Users, Gauge, ListTodo } from 'lucide-react';
 import { api, type Project, type Thread } from './api';
 import { rpcFor } from './rpc';
 import { newThreadModel } from './providerPolicy';
@@ -29,7 +29,7 @@ function SelectChip({ icon, value, onChange, children, label }: { icon: React.Re
   );
 }
 
-const PLACES: [string, string, typeof KanbanSquare][] = [['#/kanban', 'Kanban', KanbanSquare], ['#/sessions', 'Sessions', History], ['#/automations', 'Automations', CalendarClock], ['#/rooms', 'Rooms', Users], ['#/settings/usage', 'Usage', Gauge]];
+const PLACES: [string, string, typeof KanbanSquare][] = [['#/todos', 'To-dos', ListTodo], ['#/kanban', 'Kanban', KanbanSquare], ['#/sessions', 'Sessions', History], ['#/automations', 'Automations', CalendarClock], ['#/rooms', 'Rooms', Users], ['#/settings/usage', 'Usage', Gauge]];
 
 export function Home({ projectId, host: hostParam, onAddProject }: { projectId?: string; host?: string; onAddProject(): void }) {
   const projects = useStore(s => s.projects);

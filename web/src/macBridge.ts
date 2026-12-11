@@ -50,7 +50,7 @@ export function installMacShell() {
 
   const thread = (name: string) => () => dispatchEvent(new CustomEvent(`gibbous:${name}`));
   const commands: Record<string, () => void> = {
-    new: () => go('/new'), settings: () => go('/settings'), inbox: () => go('/inbox'),
+    new: () => go('/new'), settings: () => go('/settings'), inbox: () => go('/todos'),
     palette: () => useStore.setState({ palette: true }), sidebar: toggleSidebar,
     find: thread('find'), panel: thread('panel'), stop: thread('stop'), approve: thread('approve'),
     help: () => document.body.dispatchEvent(new KeyboardEvent('keydown', { key: '?', bubbles: true })),
