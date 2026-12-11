@@ -57,7 +57,7 @@ try {
   await page.waitForSelector('.prose-moon li');
   await page.hover('.prose-moon li'); await page.click('.prose-moon li > .reply-task-action');
   // The badge counts unread threads now, not tasks: follow the open task count on the server instead.
-  const openTasks = (n: number) => until(async () => ((await api('/api/state')).threads[0]?.humanTasks ?? []).filter((x: any) => x.doneAt == null).length === n);
+  const openTasks = (n: number) => until(async () => ((await api('/api/state')).threads[0]?.humanTasks ?? []).filter((x: any) => x.doneAt == null && x.dismissedAt == null).length === n);
   await page.waitForSelector('[aria-label="For me tasks"]'); await openTasks(1);
   let tasks = (await api('/api/state')).threads[0].humanTasks;
   assert.equal(tasks[0].text, 'Hardware: Plug in the device.'); assert.equal(tasks[0].by, 'user');
@@ -76,7 +76,7 @@ try {
   await page.evaluate(() => ([...document.querySelectorAll<HTMLButtonElement>('[aria-label="For me tasks"] button')].find(b => /more$/.test(b.textContent ?? '')))?.click());
   await page.waitForSelector('[aria-label="Remove task: Temporary manual task."]');
   await page.evaluate(() => document.querySelector<HTMLButtonElement>('[aria-label="Remove task: Temporary manual task."]')!.click());
-  await until(async () => (await api('/api/state')).threads[0].humanTasks.length === 2);
+  await until(async () => (await api('/api/state')).threads[0].humanTasks.filter((x: any) => x.dismissedAt == null).length === 2);
   await openTasks(2);
   // The app badge counts unread threads, not tasks: the open thread is read, so nothing to show.
   assert.equal(await page.evaluate(() => (window as any).taskBadges.at(-1) ?? 0), 0);

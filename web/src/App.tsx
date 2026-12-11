@@ -19,7 +19,8 @@ import { ExternalThread } from './thread/ExternalThread';
 import { lazy, Suspense } from 'react';
 const Kanban = lazy(() => import('./kanban/Kanban').then(m => ({ default: m.Kanban })));
 const KanbanIndex = lazy(() => import('./kanban/Kanban').then(m => ({ default: m.KanbanIndex })));
-import { InboxView, Login } from './Inbox';
+import { Login } from './Inbox';
+import { TodosView } from './Todos';
 import { SessionsView } from './Sessions';
 import { TOOLS } from './sessionTools';
 const SearchView = lazy(() => import('./Search').then(m => ({ default: m.SearchView })));
@@ -129,7 +130,7 @@ export function App() {
     r.name === 'thread' ? <ThreadRoute key={r.id} id={r.id} /> :
     r.name === 'board' ? <Kanban key={r.projectId} projectId={r.projectId} /> :
     r.name === 'kanban' ? (r.slug ? <Kanban key={r.slug} slug={r.slug} /> : <KanbanIndex />) :
-    r.name === 'inbox' ? <InboxView /> :
+    (r.name === 'todos' || r.name === 'inbox') ? <TodosView /> :
     r.name === 'sessions' ? <SessionsView tool={r.tool} /> :
     r.name === 'import' ? <Welcome /> :
     r.name === 'home' && fresh && !r.projectId && !r.host && !location.hash.startsWith('#/new') ? <Welcome first /> :
@@ -260,7 +261,7 @@ function Palette({ onClose, start }: { onClose(): void; start?: 'projects' }) {
       ...threads.filter(t => t.status !== 'archived').sort((a, b) => b.updatedAt - a.updatedAt)
         .map(t => ({ label: t.title, hint: t.readOnly ? sourceLabel(t.source) : projects.find(p => p.id === t.projectId)?.name ?? 'chat', href: `/t/${t.id}`, status: t.status })),
       ...(projects.length > 1 ? [{ label: 'Filter projects in the sidebar…', hint: 'filter', keywords: 'show hide projects sidebar toggle', stay: true, run: () => setMode('projects') }] : []),
-      { label: 'Kanban boards', hint: 'go', href: '/kanban', keywords: 'board tasks' }, { label: 'Inbox', hint: 'go', href: '/inbox' }, { label: 'Rooms', hint: 'go', href: '/rooms' }, { label: 'Automations', hint: 'go', href: '/automations', keywords: 'cron schedules jobs scheduled recurring' }, { label: 'Sessions', hint: 'go', href: '/sessions', keywords: 'history past conversations cli desktop paseo acp discord telegram claude code codex t3' }, ...TOOLS.filter(t => t.id !== 'opencode').map(t => ({ label: `${t.label} sessions`, hint: 'sessions', href: `/sessions/${t.id}`, keywords: `history ${t.tip}` })), { label: 'Import sessions…', hint: 'go', href: '/import', keywords: 'bring claude code codex history welcome first run' }, { label: 'Set up the agent…', hint: 'go', href: '/setup', keywords: 'install hermes model provider api key sign in chatgpt claude onboarding first run' }, { label: 'Settings', hint: 'go', href: '/settings' }, { label: 'Usage', hint: 'go', href: '/settings/usage', keywords: 'tokens cost limits codexbar quota session weekly' }, { label: 'Home', hint: 'go', href: '/' },
+      { label: 'Kanban boards', hint: 'go', href: '/kanban', keywords: 'board tasks' }, { label: 'To-dos', hint: 'go', href: '/todos', keywords: 'inbox tasks for me todo waiting decisions' }, { label: 'Rooms', hint: 'go', href: '/rooms' }, { label: 'Automations', hint: 'go', href: '/automations', keywords: 'cron schedules jobs scheduled recurring' }, { label: 'Sessions', hint: 'go', href: '/sessions', keywords: 'history past conversations cli desktop paseo acp discord telegram claude code codex t3' }, ...TOOLS.filter(t => t.id !== 'opencode').map(t => ({ label: `${t.label} sessions`, hint: 'sessions', href: `/sessions/${t.id}`, keywords: `history ${t.tip}` })), { label: 'Import sessions…', hint: 'go', href: '/import', keywords: 'bring claude code codex history welcome first run' }, { label: 'Set up the agent…', hint: 'go', href: '/setup', keywords: 'install hermes model provider api key sign in chatgpt claude onboarding first run' }, { label: 'Settings', hint: 'go', href: '/settings' }, { label: 'Usage', hint: 'go', href: '/settings/usage', keywords: 'tokens cost limits codexbar quota session weekly' }, { label: 'Home', hint: 'go', href: '/' },
       ...SETTINGS.map(([id, label, keywords]) => ({ label: `${label} settings`, hint: 'settings', href: `/settings/${id}`, keywords })),
       ...(here ? [
         { label: 'Add a task for me…', hint: 'action', run: () => editHumanTask(here) },

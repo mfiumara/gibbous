@@ -1,6 +1,10 @@
 // Gibbous threads: Hermes sessions bound to a workspace. Work orchestration lives in Hermes' kanban (kanban.ts).
 // Gibbous's own Hermes connection attaches to every thread, so it sees turn ends and owns server→client
 // requests (approvals, clarify, …) whether or not a browser is open.
+import { createHash } from 'node:crypto';
+import { TODO_PROMPT, extractionInput, parseExtraction } from './todoExtract.ts';
+import { latestTodoReply } from './todoReply.ts';
+import { allHumanTasks, addHumanTasks } from './humanTasks.ts';
 import { openingMessage, cleanTitle, SHORT_TITLE_PROMPT } from './titles.ts';
 import { EventEmitter } from 'node:events';
 import { spawn } from 'node:child_process';
@@ -281,6 +285,7 @@ export class Orchestrator extends EventEmitter {
         lastText: String(ev.payload?.text ?? '').slice(-4000),
         error: ok ? undefined : String(ev.payload?.error ?? ev.payload?.status ?? 'failed'),
       });
+      if (ok) void this.scanTodos(t, String(ev.payload?.text ?? '')).catch(e => console.error('[orch] to-dos', t.id, e));
       this.emit('turnDone', t);
       // A stop (or the interrupt before an edit/rewind) is not a finished turn worth a notification.
       if (ev.payload?.status !== 'interrupted') this.afterTurn(t);
@@ -290,6 +295,63 @@ export class Orchestrator extends EventEmitter {
       this.emit('turnDone', t);
       this.afterTurn(t);
       this.turnEnded(t, 'error');
+    }
+  }
+
+  private scanningTodos = new Set<string>();
+  private pendingTodos = new Map<string, string>();
+  private todosGeneration = 0;
+  setAutoTodos(enabled: boolean) {
+    this.todosGeneration++;
+    state.settings.autoTodos = enabled;
+    if (!enabled) for (const t of state.threads) {
+      let changed = false;
+      for (const task of allHumanTasks(t)) if (task.by === 'auto' && task.doneAt == null && task.dismissedAt == null) {
+        task.dismissedAt = Date.now(); changed = true;
+      }
+      if (changed) this.changed('thread', t);
+    }
+    save();
+  }
+  async scanTodos(t: Thread, completedReply?: string): Promise<{ scanned: number; added: number }> {
+    const skipped = { scanned: 0, added: 0 };
+    const eligible = () => state.settings.autoTodos !== false && !t.host && t.status !== 'archived' && state.threads.includes(t);
+    if (!eligible()) return skipped;
+    if (this.scanningTodos.has(t.id)) {
+      if (completedReply !== undefined) this.pendingTodos.set(t.id, completedReply);
+      return skipped;
+    }
+    this.scanningTodos.add(t.id);
+    const generation = this.todosGeneration, lastText = t.lastText, sessionId = t.sessionId;
+    try {
+      let reply = completedReply || lastText;
+      try {
+        const db = t.runtime === 'agy' ? undefined : openStateDb(t.profile);
+        const latest = db && latestTodoReply(db, sessionId);
+        // Events and lastText may contain only the ending; a different reply means the DB is behind.
+        if (latest && (!reply || latest.endsWith(reply))) reply = latest;
+      } catch { /* Missing/older database: use the completed event text or lastText. */ }
+      if (!reply?.trim()) return skipped;
+      const key = createHash('sha256').update(reply).digest('hex');
+      if (t.todoScan?.key === key) return skipped;
+      const result = await this.hc.call('llm.oneshot', { instructions: TODO_PROMPT, input: extractionInput(reply, allHumanTasks(t)), task: 'title_generation', max_tokens: 600, temperature: 0, ...(t.profile ? { profile: t.profile } : {}) }, 20_000);
+      if (!eligible() || generation !== this.todosGeneration) return skipped;
+      if (this.pendingTodos.has(t.id) || lastText !== t.lastText || sessionId !== t.sessionId) {
+        if (!this.pendingTodos.has(t.id)) this.pendingTodos.set(t.id, t.lastText ?? '');
+        return skipped;
+      }
+      // Re-read tasks after the request so edits, deletions and manual filing win races.
+      const parsed = parseExtraction(typeof result?.text === 'string' ? result.text : '', allHumanTasks(t));
+      const at = Date.now();
+      if (parsed.add.length) addHumanTasks(t, parsed.add, 'auto', at);
+      for (const task of allHumanTasks(t)) if (parsed.done.includes(task.id)) task.doneAt = at;
+      t.todoScan = { at, key }; save(); this.changed('thread', t);
+      return { scanned: 1, added: parsed.add.length };
+    } finally {
+      this.scanningTodos.delete(t.id);
+      const pending = this.pendingTodos.get(t.id);
+      this.pendingTodos.delete(t.id);
+      if (pending !== undefined) await this.scanTodos(t, pending);
     }
   }
 
@@ -587,6 +649,7 @@ export class Orchestrator extends EventEmitter {
         this.changed('requests');
         this.agyEvent(t, { type: 'message.complete', payload: { text: answer, status: interrupted ? 'interrupted' : 'complete' } });
         this.touch(t, { status: 'idle', lastText: answer.slice(-4000) });
+        if (!interrupted) void this.scanTodos(t, answer).catch(e => console.error('[orch] to-dos', t.id, e));
         this.turnEnded(t, interrupted ? 'interrupted' : 'complete');
       }).catch(e => { if (this.agy.get(t.id) === runtime) { this.agyEvent(t, { type: 'error', payload: { message: e.message } }); this.touch(t, { status: 'error', error: e.message }); } });
       return;
