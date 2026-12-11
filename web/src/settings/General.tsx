@@ -38,6 +38,11 @@ export function GeneralTab() {
         { value: 'manual', label: 'Ask every time' }, { value: 'smart', label: 'Smart', tip: 'The agent judges which commands are risky' }, { value: 'off', label: 'Never ask' },
       ]} />}
     </Section>
+    <Section title="To-dos">
+      <Row title="File to-dos from replies" description="Pick up actions and decisions for you from the agent’s replies. Disabling dismisses open automatic tasks.">
+        <Switch label="File to-dos from replies" checked={settings.autoTodos !== false} onChange={autoTodos => patch({ autoTodos })} />
+      </Row>
+    </Section>
     <Snippets />
     <CornerSection />
     <Section title="Housekeeping">
