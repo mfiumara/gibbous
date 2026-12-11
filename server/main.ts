@@ -15,7 +15,7 @@ import { Orchestrator, toolShots } from './orchestrator.ts';
 import { previewFrame } from './previewFrame.ts';
 import { state, save, saveNow, backup, restore, secret, newId, readJson, GIBBOUS_HOME, type Host } from './store.ts';
 import * as kanban from './kanban.ts';
-import { unreadCount, openHumanTask, humanTasks, addHumanTasks, patchHumanTask, removeHumanTask, completeHumanTask, taskNotifier } from './humanTasks.ts';
+import { unreadCount, openHumanTask, humanTasks, addHumanTasks, patchHumanTask, removeHumanTask, restoreHumanTask, completeHumanTask, taskNotifier } from './humanTasks.ts';
 import { handleMcp } from './mcp.ts';
 import { gatewayChat, gatewayAvailable } from './gateway.ts';
 import { MESSAGING_SOURCES } from './sources.ts';
@@ -374,8 +374,18 @@ function taskMutation(id: string, mutate: (t: import('./store.ts').Thread) => un
   try { mutate(t); } catch (e) { throw new HttpError((e as Error).message === 'Task not found' ? 404 : 400, (e as Error).message); }
   return humanTaskChanged(t);
 }
+route('POST', '/api/todos/scan', async (_, b) => {
+  if (b.ids !== undefined && (!Array.isArray(b.ids) || b.ids.some((id: unknown) => typeof id !== 'string'))) throw new HttpError(400, 'ids must be an array of thread IDs');
+  let scanned = 0, added = 0;
+  for (const t of state.threads.filter(t => !t.host && t.status !== 'archived' && (!b.ids || b.ids.includes(t.id)))) {
+    try { const result = await orch.scanTodos(t); scanned += result.scanned; added += result.added; }
+    catch (e) { console.error('[todos] scan failed', t.id, e); }
+  }
+  return { scanned, added };
+});
 route('POST', '/api/threads/:id/human-tasks', (p, b) => taskMutation(p.id, t => addHumanTasks(t, [b.text], 'user')));
 route('PATCH', '/api/threads/:id/human-tasks/:taskId', (p, b) => taskMutation(p.id, t => patchHumanTask(t, p.taskId, b)));
+route('POST', '/api/threads/:id/human-tasks/:taskId/restore', p => taskMutation(p.id, t => restoreHumanTask(t, p.taskId, state.settings.autoTodos !== false)));
 route('DELETE', '/api/threads/:id/human-tasks/:taskId', p => taskMutation(p.id, t => removeHumanTask(t, p.taskId)));
 // Legacy clients edit/finish/remove only a single unambiguous open task, never the whole list.
 route('PUT', '/api/threads/:id/human-task', (p, b) => taskMutation(p.id, t => {
@@ -676,6 +686,7 @@ route('POST', '/api/requests/:id/answer', async (p, b) => { const r = await orch
 
 route('PATCH', '/api/settings', (_, b) => {
   const s = state.settings;
+  if (typeof b.autoTodos === 'boolean') orch.setAutoTodos(b.autoTodos);
   if (typeof b.model === 'string') s.model = b.model;
   if (typeof b.provider === 'string') s.provider = b.provider;
   if (typeof b.profile === 'string') s.profile = b.profile;
