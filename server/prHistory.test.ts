@@ -52,3 +52,18 @@ test('aggregate CI: failing > pending > passing, closed/merged muted', () => {
   assert.equal(aggregateCi([badge('CLOSED','fail'),badge('OPEN','pass')]),'pass');
   assert.equal(aggregateCi([badge('MERGED','pass')]),null);
 });
+
+test('ScanCache re-scans only changed or running threads, and everything when the tag changes', async () => {
+  const { ScanCache } = await import('./prHistory.ts');
+  const c = new ScanCache<number>(); let calls: string[] = [];
+  const ts = [{ id: 'a', updatedAt: 1, status: 'idle' }, { id: 'b', updatedAt: 1, status: 'running' }];
+  await c.each(ts, 'k', t => { calls.push(t.id); return 1; });
+  calls = []; ts[0].updatedAt = 1;
+  // the first pass was the full one; the next skips unchanged idle threads
+  await c.each(ts, 'k', t => { calls.push(t.id); return 2; });
+  assert.deepEqual(calls, ['b']);
+  calls = []; ts[0].updatedAt = 2;
+  assert.deepEqual([...(await c.each(ts, 'k', t => { calls.push(t.id); return 3; }))], [['a', 3], ['b', 3]]);
+  calls = []; await c.each(ts, 'other', t => { calls.push(t.id); return 4; });
+  assert.deepEqual(calls, ['a', 'b']);
+});

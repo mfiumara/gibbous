@@ -1,11 +1,11 @@
 // Transcript provenance plus current-branch PRs; status is fetched in batches, not per thread.
 import { state } from './store.ts';
 import { currentBranch, prsByBranch, run, type PrBadge } from './git.ts';
-import { PrHistory, ownsPr } from './prHistory.ts';
+import { PrHistory, ownsPr, ScanCache } from './prHistory.ts';
 import { fetchPrs } from './prFetch.ts';
 import { openStateDb } from './subagents.ts';
 import { homedir } from 'node:os';
-const history = new PrHistory();
+const history = new PrHistory(), scanned = new ScanCache<ReturnType<PrHistory['scan']>>();
 let lists: Record<string, PrBadge[]> = {};
 let current: Record<string, PrBadge> = {};
 let inflight: Promise<void> | undefined;
@@ -39,9 +39,9 @@ export function refreshPrs(onChange: (b: Record<string, PrBadge>, lists: Record<
       loginAt = Date.now();
     }
     mark('login');
-    const local = state.threads.filter(t => !t.host), scans = new Map<string, ReturnType<PrHistory['scan']>>();
+    const local = state.threads.filter(t => !t.host);
     const db = openStateDb();
-    if (db) for (const t of local) if (t.sessionId) scans.set(t.id, history.scan(db, t.sessionId));
+    const scans = db ? await scanned.each(local.filter(t => t.sessionId), '', t => history.scan(db, t.sessionId)) : new Map<string, ReturnType<PrHistory['scan']>>();
     mark('scan');
     // Also re-fetch every PR already on screen: ones kept from an earlier pass or found by branch would otherwise keep
     // their old CI state for good (a PR stuck on "CI running" long after its checks finished).
