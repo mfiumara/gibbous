@@ -23,8 +23,22 @@ function applyShellValues() {
   if (s.fullscreen) d.dataset.fullscreen = ''; else delete d.dataset.fullscreen;
 }
 
+// The app's full-screen flag can go stale (a reload while in full screen keeps --titlebar 0, a missed exit keeps
+// data-fullscreen), and then the logo slides under the traffic lights. Only a full-screen window covers the whole
+// screen (a normal one never covers the menu bar), so the page re-derives the flag from its own size once it settles.
+export function syncWindowed() {
+  const d = document.documentElement;
+  if (d.dataset.shell !== 'mac') return;
+  if (innerWidth >= screen.width - 2 && innerHeight >= screen.height - 2) { d.dataset.fullscreen = ''; return; }
+  delete d.dataset.fullscreen;
+  if (!(parseFloat(d.style.getPropertyValue('--titlebar')) > 0)) d.style.setProperty('--titlebar', '28px');
+}
+
 export function installMacShell() {
   applyShellValues();
+  syncWindowed();
+  let settle: ReturnType<typeof setTimeout> | undefined;   // the full-screen animation resizes many times
+  addEventListener('resize', () => { clearTimeout(settle); settle = setTimeout(syncWindowed, 400); });
   if (document.documentElement.dataset.shell !== 'mac' || !(window as any).webkit?.messageHandlers?.gibbousWindow) return;
   if (localStorage.getItem('gibbous.macSidebar') === 'off') document.documentElement.dataset.sidebar = 'off';
 
