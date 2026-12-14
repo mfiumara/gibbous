@@ -4,6 +4,7 @@ import { api, type Thread } from './api';
 import { toastError, useStore } from './store';
 import { Modal, NO_PREDICT, Fold } from './ui';
 import { humanTasks, type HumanTask } from '../../server/humanTasks';
+import { importantTodo, orderTodos } from './todoGroups';
 
 export const editHumanTask = (t: Thread) => dispatchEvent(new CustomEvent('gibbous:humanTask', { detail: t.id }));
 export const replyTaskText = (text: string) => {
@@ -52,6 +53,9 @@ export async function removeTaskWithUndo(thread: Thread, task: HumanTask) {
   } catch (e) { toastError(e); }
 }
 
+export function TaskWeight({ task }: { task: HumanTask }) {
+  return <>{task.level === 'blocker' && <span className="size-1.5 rounded-full bg-oxide flex-none" data-tip="Blocking the agent" aria-label="Blocking the agent" />}{(task.mentions ?? 1) >= 2 && <span className="text-[10px] text-ash tabular-nums" data-tip={`Asked ${task.mentions} times`}>×{task.mentions}</span>}{task.doneAt != null && task.closedBy === 'stale' && <span className="text-[10px] text-ash" data-tip="Closed: not mentioned again">expired</span>}</>;
+}
 export function TaskSource({ task }: { task: HumanTask }) {
   if (task.by === 'user') return null;
   const label = task.by === 'auto' ? 'Picked up from the agent’s reply' : 'Filed by the agent';
@@ -72,10 +76,10 @@ function TaskRow({ thread, task, n }: { thread: Thread; task: HumanTask; n?: num
       </form>
       : <button type="button" onClick={() => setOpen(!open)} onDoubleClick={() => { setText(task.text); setEdit(true); }} aria-expanded={open} title={open ? undefined : task.text}
           className={`flex-1 min-w-0 text-left text-[12.5px] leading-[1.45] select-text ${done ? 'text-ash line-through' : 'text-moon/90'}`}>
-          {tag && <span className="block mb-0.5 font-mono text-[10.5px] tracking-tight text-ash">{n != null && <span className="text-dust tabular-nums mr-1.5">{n}.</span>}{tag}</span>}
-          <span className={open ? '' : 'line-clamp-2'}>{n != null && !tag && <span className="font-mono text-[11px] text-ash tabular-nums mr-1.5">{n}.</span>}<TaskText text={body} /></span>
+          {tag && <span className="font-mono text-[10.5px] tracking-tight text-ash mr-1.5">{n != null && <span className="text-dust tabular-nums mr-1.5">{n}.</span>}{tag}</span>}
+          <span className={open ? '' : 'truncate inline-block max-w-full align-bottom'}>{n != null && !tag && <span className="font-mono text-[11px] text-ash tabular-nums mr-1.5">{n}.</span>}<TaskText text={body} /></span>
         </button>}
-    <TaskSource task={task} />
+    <TaskWeight task={task} /><TaskSource task={task} />
     {!edit && <div className="absolute right-1.5 top-1.5 flex rounded-md bg-basalt/95 shadow-[0_0_0_1px_var(--color-line)] opacity-0 group-hover/task:opacity-100 group-focus-within/task:opacity-100 pointer-coarse:hidden transition-opacity">
       <button aria-label={`Edit task: ${task.text}`} onClick={() => { setText(task.text); setEdit(true); }} className="press size-6 grid place-items-center text-ash hover:text-moon"><Pencil size={11} /></button>
       <button aria-label={`Remove task: ${task.text}`} onClick={() => removeTaskWithUndo(thread, task)} className="press size-6 grid place-items-center text-ash hover:text-oxide"><X size={12} /></button>
@@ -88,14 +92,14 @@ function TaskRow({ thread, task, n }: { thread: Thread; task: HumanTask; n?: num
 const FOLD_KEY = 'gibbous.tasksCard.collapsed';
 const SHOWN = 4, SHOWN_INLINE = 2;  // above the chat it stays short so the conversation keeps the room
 export function HumanTaskCard({ thread, rail = false }: { thread: Thread; rail?: boolean }) {
-  const tasks = humanTasks(thread); const [all, setAll] = useState(false); const [showDone, setShowDone] = useState(false); const [adding, setAdding] = useState(false); const [text, setText] = useState('');
+  const tasks = humanTasks(thread); const [all, setAll] = useState(false); const [showDone, setShowDone] = useState(false); const [showMaybe, setShowMaybe] = useState(false); const [adding, setAdding] = useState(false); const [text, setText] = useState('');
   const [folded, setFolded] = useState(() => localStorage.getItem(FOLD_KEY) === '1');
   const fold = () => { const next = !folded; localStorage.setItem(FOLD_KEY, next ? '1' : '0'); setFolded(next); };
-  const open = tasks.filter(task => task.doneAt == null), done = tasks.filter(task => task.doneAt != null);
+  const open = orderTodos(tasks.filter(task => task.doneAt == null)), important = open.filter(importantTodo), maybe = open.filter(task => !importantTodo(task)), done = tasks.filter(task => task.doneAt != null);
   if (!open.length && !adding) return null;
   // Tasks are steps in the order they were filed (agents file them in doing-order), so more than one gets numbers.
   const numbered = tasks.length > 1;
-  const cap = rail ? SHOWN : SHOWN_INLINE, visible = all ? open : open.slice(0, cap), more = open.length - visible.length;
+  const cap = rail ? SHOWN : SHOWN_INLINE, visible = all ? important : important.slice(0, cap), more = important.length - visible.length;
   const submit = async () => { if (!text.trim()) return; try { await api.post(`/api/threads/${thread.id}/human-tasks`, { text }); setText(''); setAdding(false); } catch (e) { toastError(e); } };
   const card = <div className="rounded-xl surface bg-basalt overflow-hidden">
     <div className="flex items-center pr-2 h-10 text-[12px] text-dust">
@@ -113,9 +117,10 @@ export function HumanTaskCard({ thread, rail = false }: { thread: Thread; rail?:
       {visible.map(task => <TaskRow key={task.id} task={task} thread={thread} n={numbered ? tasks.indexOf(task) + 1 : undefined} />)}
       {showDone && done.map(task => <TaskRow key={task.id} task={task} thread={thread} n={numbered ? tasks.indexOf(task) + 1 : undefined} />)}
     </ol>
+    {maybe.length > 0 && <><button onClick={() => setShowMaybe(!showMaybe)} aria-expanded={showMaybe} className="press px-3.5 py-2 text-[11px] text-ash hover:text-moon">{maybe.length} maybe</button><Fold open={showMaybe}><ol>{maybe.map(task => <TaskRow key={task.id} task={task} thread={thread} />)}</ol></Fold></>}
     {adding && <form className="px-3 pb-2" onSubmit={e => { e.preventDefault(); submit(); }}><input {...NO_PREDICT} autoFocus value={text} onChange={e => setText(e.target.value)} maxLength={1000} aria-label="New task" placeholder="Something for me to do…" onBlur={() => { if (!text.trim()) setAdding(false); }} onKeyDown={e => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); setAdding(false); } }} className="w-full h-8 rounded-lg bg-well border border-line px-2.5 text-[12.5px] text-moon focus:outline-none focus:border-tide/50" /></form>}
-    {(more > 0 || all && open.length > cap || done.length > 0) && <div className="flex items-center gap-3 px-3.5 h-8 border-t border-line text-[11.5px] text-ash">
-      {more > 0 ? <button onClick={() => setAll(true)} className="press hover:text-moon">{more} more</button> : open.length > cap && <button onClick={() => setAll(false)} className="press hover:text-moon">Show less</button>}
+    {(more > 0 || all && important.length > cap || done.length > 0) && <div className="flex items-center gap-3 px-3.5 h-8 border-t border-line text-[11.5px] text-ash">
+      {more > 0 ? <button onClick={() => setAll(true)} className="press hover:text-moon">{more} more</button> : important.length > cap && <button onClick={() => setAll(false)} className="press hover:text-moon">Show less</button>}
       <span className="flex-1" />
       {done.length > 0 && <button onClick={() => setShowDone(!showDone)} aria-expanded={showDone} className="press hover:text-moon">{showDone ? 'Hide done' : `${done.length} done`}</button>}
     </div>}

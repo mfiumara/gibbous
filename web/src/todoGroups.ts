@@ -7,10 +7,12 @@ export type TodoGroup = { project?: Project; threads: TodoThread[]; count: numbe
 export function scopedTodoThreads(threads: Thread[], projects: Project[], space: string): Thread[] {
   return threads.filter(t => t.status !== 'archived' && threadInSpace(t, projects, space));
 }
-export function groupTodos(threads: Thread[], projects: Project[], space: string, doneSince?: number): TodoGroup[] {
+export const importantTodo = (task: HumanTask) => task.by !== 'auto' || task.level === 'blocker' || (task.mentions ?? 1) >= 2;
+export const orderTodos = (tasks: HumanTask[]) => [...tasks].sort((a, b) => Number(b.level === 'blocker') - Number(a.level === 'blocker'));
+export function groupTodos(threads: Thread[], projects: Project[], space: string, doneSince?: number, importance?: 'important' | 'maybe'): TodoGroup[] {
   const groups = new Map<string, TodoGroup>();
   for (const thread of scopedTodoThreads(threads, projects, space)) {
-    const tasks = humanTasks(thread).filter(t => doneSince === undefined ? t.doneAt == null : t.doneAt != null && t.doneAt >= doneSince);
+    const tasks = orderTodos(humanTasks(thread).filter(t => (doneSince === undefined ? t.doneAt == null : t.doneAt != null && t.doneAt >= doneSince) && (!importance || importantTodo(t) === (importance === 'important'))));
     if (!tasks.length) continue;
     const project = projects.find(p => p.id === thread.projectId), key = project?.id ?? '';
     const group = groups.get(key) ?? { project, threads: [], count: 0, latest: 0 };

@@ -34,6 +34,12 @@ test('name ties ignore case and accents and compare numbers naturally', () => {
   assert.deepEqual(groups.map(g => g.project?.name), ['álpha 2', 'Alpha 10']);
   assert.deepEqual(groups[0].threads.map(t => t.thread.id), ['álpha 2', 'Alpha 10']);
 });
+test('important tasks are separated and blockers lead within a thread', () => {
+  const t = thread('synthetic', [task('maybe', 1), task('manual', 2, { by: 'user' }), task('repeat', 3, { mentions: 2 }), task('blocked', 4, { level: 'blocker' })]);
+  const important = groupTodos([t], [], '', undefined, 'important');
+  assert.deepEqual(important[0].threads[0].tasks.map(t => t.id), ['blocked', 'manual', 'repeat']);
+  assert.deepEqual(groupTodos([t], [], '', undefined, 'maybe')[0].threads[0].tasks.map(t => t.id), ['maybe']);
+});
 test('seven days is exactly 168 hours across daylight saving changes', () => {
   for (const date of ['2026-03-30T12:34:56+02:00', '2026-10-26T12:34:56+01:00']) {
     const now = new Date(date);
