@@ -17,6 +17,7 @@ import { Moon, TonightMoon, Kbd, Menu, MenuItem, ago, sourceLabel, go, type Rout
 import { quiet } from './screenTransition';
 import { editHumanTask } from './HumanTask';
 import { humanTasks } from '../../server/humanTasks';
+import { importantTodo } from './todoGroups';
 import { haptic, inIosApp } from './iosBridge';
 
 // Navigating from the open drawer: the drawer slides away itself, so the screen change gets no transition on top.
@@ -536,7 +537,7 @@ export function Sidebar({ route, onAddProject }: { route: Route; onAddProject():
           className={`press group relative flex items-center gap-2.5 rounded-lg text-[13.5px] w-full px-3 py-1.5 pointer-coarse:py-2.5 ${showArchived ? 'text-tide bg-tide/10 hover:bg-tide/15' : 'text-dust hover:text-moon hover:bg-ridge/55'}`}>
           <Archive size={15} /><span className="flex-1 text-left">{showArchived ? 'Viewing archived' : 'Archived'}</span>{showArchived && <X size={14} className="opacity-70" />}
         </button>}
-        {corner.includes('todos') && nav('#/todos', <ListTodo size={15} />, 'To-dos', route.name === 'todos' || route.name === 'inbox', threads.filter(t => belongs(t) && t.status !== 'archived').reduce((n, t) => n + humanTasks(t).filter(task => task.doneAt == null).length, 0), 'plain')}
+        {corner.includes('todos') && nav('#/todos', <ListTodo size={15} />, 'To-dos', route.name === 'todos' || route.name === 'inbox', threads.filter(t => belongs(t) && t.status !== 'archived').reduce((n, t) => n + humanTasks(t).filter(task => task.doneAt == null && importantTodo(task)).length, 0), 'plain')}
         {corner.includes('kanban') && nav('#/kanban', <KanbanSquare size={15} />, 'Kanban', route.name === 'kanban')}
         {corner.includes('automations') && nav('#/automations', <CalendarClock size={15} />, 'Automations', route.name === 'automations')}
         {corner.includes('rooms') && nav('#/rooms', <Users size={15} />, 'Rooms', route.name === 'rooms')}
