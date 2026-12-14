@@ -121,6 +121,31 @@ test('deletion during a scan wins; undo restores the same identity and source', 
   restoreHumanTask(thread, auto.id, true); assert.equal(humanTasks(thread)[0], auto); assert.equal(auto.by, 'auto');
   assert.equal(allHumanTasks(thread).length, 1);
 });
+test('new replies increment mentions and missed counts, retiring only eligible auto tasks', async t => {
+  const now = Date.now(), thread = make({ updatedAt: now });
+  const [raised, forgotten] = addHumanTasks(thread, ['Review synthetic request', 'Other synthetic request'], 'auto', now);
+  raised.level = 'minor'; forgotten.level = 'minor'; forgotten.missed = 1;
+  const [agent] = addHumanTasks(thread, ['Synthetic agent request'], 'agent', now); agent.missed = 8;
+  t.mock.method(hc, 'call', async () => ({ text: JSON.stringify({ add: [{ text: raised.text, level: 'blocker' }], again: [], done: [] }) }));
+  await orch.scanTodos(thread);
+  const current = allHumanTasks(thread);
+  assert.equal(current.find(x => x.id === raised.id)?.mentions, 2);
+  assert.equal(current.find(x => x.id === raised.id)?.level, 'blocker');
+  assert.equal(current.find(x => x.id === forgotten.id)?.closedBy, 'stale');
+  assert.equal(current.find(x => x.id === agent.id)?.doneAt, undefined);
+});
+test('rescore bypasses scan key and classifies existing tasks without inventing mentions', async t => {
+  const now = Date.now();
+  const thread = make({ updatedAt: now });
+  const [keep, obsolete, omitted] = addHumanTasks(thread, ['Review synthetic item', 'Old synthetic request', 'Other synthetic request'], 'auto', now);
+  thread.todoScan = { key: createHash('sha256').update(thread.lastText!).digest('hex'), at: now };
+  t.mock.method(hc, 'call', async () => ({ text: JSON.stringify({ add: [], again: [keep.id], done: [obsolete.id], levels: { [keep.id]: 'blocker' } }) }));
+  assert.deepEqual(await orch.scanTodos(thread, undefined, true), { scanned: 1, added: 0 });
+  assert.equal(keep.level, 'blocker'); assert.equal(keep.mentions, undefined);
+  assert.equal(obsolete.closedBy, 'reply'); assert.ok(obsolete.doneAt);
+  assert.equal(omitted.level, 'minor'); assert.equal(omitted.missed, 1);
+});
+
 test('settings migration defaults on and preserves an explicit opt-out', () => {
   assert.equal(migrate({}).settings.autoTodos, true);
   assert.equal(migrate({ settings: { autoTodos: false } }).settings.autoTodos, false);

@@ -1,5 +1,17 @@
 import type { Thread } from './store.ts';
-export type HumanTask = { id: string; text: string; at: number; by: 'user' | 'agent' | 'auto'; doneAt?: number; dismissedAt?: number };
+export type TaskLevel = 'blocker' | 'normal' | 'minor';
+export type HumanTask = { id: string; text: string; at: number; by: 'user' | 'agent' | 'auto'; doneAt?: number; dismissedAt?: number; level?: TaskLevel; mentions?: number; missed?: number; closedBy?: 'reply' | 'stale' };
+
+// Return new records; callers decide when to persist and notify subscribers.
+export function retireStale(tasks: HumanTask[], now: number, threadUpdatedAt: number): HumanTask[] {
+  return tasks.map(task => {
+    if (task.by !== 'auto' || task.doneAt != null || task.dismissedAt != null || task.level === 'blocker') return task;
+    const minor = task.level === 'minor';
+    const missed = (task.missed ?? 0) >= (minor ? 2 : 4);
+    const old = now - Math.max(threadUpdatedAt, task.at) >= (minor ? 7 : 21) * 86_400_000;
+    return missed || old ? { ...task, doneAt: now, closedBy: 'stale' as const } : task;
+  });
+}
 type Tasks = Pick<Thread, 'humanTask' | 'humanTasks'>;
 // Deterministic legacy ids survive reads, reloads and backup migrations.
 export function allHumanTasks(t: Tasks): HumanTask[] {
@@ -29,7 +41,7 @@ export function patchHumanTask(t: Thread, id: string, patch: { text?: unknown; d
   const task = writable(t).find(task => task.id === id)!;
   if (text !== undefined) task.text = text;
   if (patch.done === true) task.doneAt ??= at;
-  if (patch.done === false) delete task.doneAt;
+  if (patch.done === false) { delete task.doneAt; delete task.closedBy; task.missed = 0; }
   t.updatedAt = at; return task;
 }
 const removedTasks = new WeakMap<Thread, Map<string, { task: HumanTask; index: number }>>();

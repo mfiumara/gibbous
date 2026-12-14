@@ -14,13 +14,13 @@ test('input keeps the reply tail, open IDs and excluded text with restricted com
 test('fenced/prose JSON, normalized and near-prefix duplicates across every task state', () => {
   const tasks = [task('a', 'Approve the production deployment.'), task('b', 'Connect the device to the USB port', { doneAt: 2 }), task('c', 'Review board 17', { dismissedAt: 2 })];
   const raw = 'Here is the result:\n```json\n' + JSON.stringify({ add: ['APPROVE   THE production deployment!', 'Connect the device to the USB port and check it', 'Review board 17.', '1. Log in\nto the staging dashboard.', 'Log in to the staging dashboard!', 'Review board 18'], done: [] }) + '\n```\nAll set.';
-  assert.deepEqual(parseExtraction(raw, tasks), { add: ['Log in to the staging dashboard.', 'Review board 18'], done: [] });
+  assert.deepEqual(parseExtraction(raw, tasks), { add: [{ text: 'Log in to the staging dashboard.', level: 'normal' }, { text: 'Review board 18', level: 'normal' }], again: ['a'], done: [], levels: {} });
 });
 test('caps additions and validates text without accepting malformed extraction as success', () => {
   const add = Array.from({ length: 8 }, (_, i) => `- Approve board ${i}`);
-  assert.deepEqual(parseExtraction(JSON.stringify({ add, done: [] }), []).add, Array.from({ length: 5 }, (_, i) => `Approve board ${i}`));
+  assert.deepEqual(parseExtraction(JSON.stringify({ add, done: [] }), []).add, Array.from({ length: 3 }, (_, i) => ({ text: `Approve board ${i}`, level: 'normal' })));
   for (const raw of ['nonsense', '{}', '{"add": [], "done": false}', 'null', '', ...['', null, 5, 'x'.repeat(201), '***', '1.', '- [ ]'].map(value => JSON.stringify({ add: [value], done: [] }))]) assert.throws(() => parseExtraction(raw, []));
-  assert.deepEqual(parseExtraction('prefix {invalid} then {"add":["Review {board}"],"done":[]} suffix', []).add, ['Review {board}']);
+  assert.deepEqual(parseExtraction('prefix {invalid} then {"add":["Review {board}"],"done":[]} suffix', []).add, [{ text: 'Review {board}', level: 'normal' }]);
 });
 test('done IDs can only target open agent/auto tasks', () => {
   const tasks = [task('a', 'A'), task('b', 'B', { by: 'agent' }), task('u', 'U', { by: 'user' }), task('d', 'D', { doneAt: 2 }), task('x', 'X', { dismissedAt: 2 })];
