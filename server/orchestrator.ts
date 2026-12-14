@@ -4,7 +4,7 @@
 import { createHash } from 'node:crypto';
 import { TODO_PROMPT, extractionInput, parseExtraction } from './todoExtract.ts';
 import { latestTodoReply } from './todoReply.ts';
-import { allHumanTasks, addHumanTasks } from './humanTasks.ts';
+import { allHumanTasks, addHumanTasks, retireStale } from './humanTasks.ts';
 import { openingMessage, cleanTitle, SHORT_TITLE_PROMPT } from './titles.ts';
 import { EventEmitter } from 'node:events';
 import { spawn } from 'node:child_process';
@@ -313,7 +313,13 @@ export class Orchestrator extends EventEmitter {
     }
     save();
   }
-  async scanTodos(t: Thread, completedReply?: string): Promise<{ scanned: number; added: number }> {
+  sweepStaleTodos(now = Date.now()) {
+    for (const t of state.threads) {
+      const old = allHumanTasks(t), next = retireStale(old, now, t.updatedAt);
+      if (next.some((task, i) => task !== old[i])) { t.humanTasks = next; delete t.humanTask; save(); this.changed('thread', t); }
+    }
+  }
+  async scanTodos(t: Thread, completedReply?: string, rescore = false): Promise<{ scanned: number; added: number }> {
     const skipped = { scanned: 0, added: 0 };
     const eligible = () => state.settings.autoTodos !== false && !t.host && t.status !== 'archived' && state.threads.includes(t);
     if (!eligible()) return skipped;
@@ -333,8 +339,10 @@ export class Orchestrator extends EventEmitter {
       } catch { /* Missing/older database: use the completed event text or lastText. */ }
       if (!reply?.trim()) return skipped;
       const key = createHash('sha256').update(reply).digest('hex');
-      if (t.todoScan?.key === key) return skipped;
-      const result = await this.hc.call('llm.oneshot', { instructions: TODO_PROMPT, input: extractionInput(reply, allHumanTasks(t)), task: 'title_generation', max_tokens: 600, temperature: 0, ...(t.profile ? { profile: t.profile } : {}) }, 20_000);
+      if (!rescore && t.todoScan?.key === key) return skipped;
+      const originalIds = new Set(allHumanTasks(t).filter(task => task.by !== 'user' && task.doneAt == null && task.dismissedAt == null).map(task => task.id));
+      const note = rescore ? '\nRescore existing open auto tasks: return every one in again if still pending or done if resolved, obsolete, or not a genuine human task. Provide its level in an additional levels object mapping id to blocker, normal, or minor. A transient troubleshooting suggestion or approval for a harmless read-only check is not a blocker. Do not treat this rescore as a new reply.' : '';
+      const result = await this.hc.call('llm.oneshot', { instructions: TODO_PROMPT + note, input: extractionInput(reply, allHumanTasks(t)), task: 'title_generation', max_tokens: rescore ? 2500 : 600, temperature: 0, ...(t.profile ? { profile: t.profile } : {}) }, rescore ? 60_000 : 20_000);
       if (!eligible() || generation !== this.todosGeneration) return skipped;
       if (this.pendingTodos.has(t.id) || lastText !== t.lastText || sessionId !== t.sessionId) {
         if (!this.pendingTodos.has(t.id)) this.pendingTodos.set(t.id, t.lastText ?? '');
@@ -343,8 +351,22 @@ export class Orchestrator extends EventEmitter {
       // Re-read tasks after the request so edits, deletions and manual filing win races.
       const parsed = parseExtraction(typeof result?.text === 'string' ? result.text : '', allHumanTasks(t));
       const at = Date.now();
-      if (parsed.add.length) addHumanTasks(t, parsed.add, 'auto', at);
-      for (const task of allHumanTasks(t)) if (parsed.done.includes(task.id)) task.doneAt = at;
+      if (!t.humanTasks && t.humanTask) { t.humanTasks = allHumanTasks(t); delete t.humanTask; }
+      for (const task of allHumanTasks(t)) {
+        if (!originalIds.has(task.id) || task.doneAt != null || task.dismissedAt != null) continue;
+        if (parsed.done.includes(task.id)) { task.doneAt = at; task.closedBy = 'reply'; continue; }
+        if (parsed.again.includes(task.id)) {
+          if (!rescore) task.mentions = (task.mentions ?? 1) + 1;
+          task.missed = 0;
+        } else { task.missed = (task.missed ?? 0) + 1; }
+        if (parsed.levels[task.id]) {
+          const rank = { minor: 0, normal: 1, blocker: 2 } as const;
+          if (rescore || rank[parsed.levels[task.id]] > rank[task.level ?? 'normal']) task.level = parsed.levels[task.id];
+        } else if (rescore && !task.level) task.level = parsed.again.includes(task.id) ? 'normal' : 'minor';
+      }
+      if (parsed.add.length) addHumanTasks(t, parsed.add.map(x => x.text), 'auto', at).forEach((task, i) => { task.level = parsed.add[i].level; task.mentions = 1; task.missed = 0; });
+      const current = allHumanTasks(t), retired = retireStale(current, at, t.updatedAt);
+      if (retired.some((task, i) => task !== current[i])) { t.humanTasks = retired; delete t.humanTask; }
       t.todoScan = { at, key }; save(); this.changed('thread', t);
       return { scanned: 1, added: parsed.add.length };
     } finally {

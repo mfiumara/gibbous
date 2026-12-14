@@ -150,6 +150,7 @@ setInterval(pollHealth, 300_000);
 
 // Hourly housekeeping: archive long-idle chats (if enabled) and the once-a-month budget alert.
 async function housekeeping() {
+  orch.sweepStaleTodos();
   const days = state.settings.autoArchiveDays;
   if (days > 0) {
     const cutoff = Date.now() - days * 86_400_000;
@@ -377,9 +378,10 @@ function taskMutation(id: string, mutate: (t: import('./store.ts').Thread) => un
 }
 route('POST', '/api/todos/scan', async (_, b) => {
   if (b.ids !== undefined && (!Array.isArray(b.ids) || b.ids.some((id: unknown) => typeof id !== 'string'))) throw new HttpError(400, 'ids must be an array of thread IDs');
+  if (b.rescore !== undefined && typeof b.rescore !== 'boolean') throw new HttpError(400, 'rescore must be boolean');
   let scanned = 0, added = 0;
-  for (const t of state.threads.filter(t => !t.host && t.status !== 'archived' && (!b.ids || b.ids.includes(t.id)))) {
-    try { const result = await orch.scanTodos(t); scanned += result.scanned; added += result.added; }
+  for (const t of state.threads.filter(t => !t.host && t.status !== 'archived' && (!b.ids || b.ids.includes(t.id)) && (!b.rescore || humanTasks(t).some(task => task.by === 'auto' && task.doneAt == null)))) {
+    try { const result = await orch.scanTodos(t, undefined, b.rescore === true); scanned += result.scanned; added += result.added; }
     catch (e) { console.error('[todos] scan failed', t.id, e); }
   }
   return { scanned, added };
