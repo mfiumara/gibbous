@@ -53,11 +53,15 @@ export type ThreadStatus = 'idle' | 'running' | 'needs_input' | 'error' | 'archi
 // Only chats now: work orchestration lives in Hermes' kanban, not here.
 export type ThreadRole = 'chat';
 
+/** Antigravity's own execution modes (ACP session/set_mode). 'auto' approves edits and safe commands, asks before irreversible ones. */
+export type AgyMode = 'default' | 'accept-edits' | 'auto' | 'plan';
+export const AGY_MODES: AgyMode[] = ['auto', 'default', 'accept-edits', 'plan'];
+
 export interface Thread {
   id: string; projectId?: string; title: string;
   autoTitle?: boolean;          // title is a placeholder from the first message; Hermes' AI title replaces it until renamed
   sessionId: string;            // durable session id
-  runtime?: 'agy'; agyModel?: string;
+  runtime?: 'agy'; agyModel?: string; agyMode?: AgyMode;
   cwd: string;
   worktree?: { path: string; branch: string; base: string };
   role: ThreadRole;
