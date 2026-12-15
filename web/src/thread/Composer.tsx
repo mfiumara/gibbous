@@ -5,7 +5,7 @@ import { Menu, MenuItem, MoonLoader, useDraft, NO_PREDICT } from '../ui';
 import { useAttachments, AttachmentChips, filesFrom, takeHandoff } from '../attachments';
 import { useRpc, isStaleSession, type RpcError } from '../rpc';
 import { useCompletions } from './completions';
-import { ModelPicker, ApprovalChip, ContextMeter } from './ModelPicker';
+import { ModelPicker, ApprovalChip, AgyModeChip, ContextMeter } from './ModelPicker';
 import type { SessionLiveInfo, Usage } from '../hermes/contract';
 import { toastError, useStore, NONE } from '../store';
 import { api, type Thread } from '../api';
@@ -323,6 +323,7 @@ export function Composer({ sid, running, autoFocus, edit, onCancelEdit, onNotice
             </Menu>
           </div>
           {!agy && sid && info !== undefined && <><ModelPicker info={info} sid={sid} /><ApprovalChip info={info} sid={sid} /></>}
+          {agy && tid && <AgyModeChip threadId={tid} />}
           <span className="ml-auto" />
           {(usage?.context_percent != null || compacting) && <ContextMeter usage={usage} compacting={compacting} />}
           {canDictate && <button onClick={listen} aria-label={listening ? 'Stop dictation' : 'Dictate'} aria-pressed={listening} data-tip={listening ? 'Listening… click to stop' : 'Dictate'}

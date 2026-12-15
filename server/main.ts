@@ -13,7 +13,7 @@ import { Installer, detectHermes, hermesVersion, modelState, installerCommand, m
 import { ensureRemoteBackend, closeHost, testHost, findLogin, hostNotices } from './hosts.ts';
 import { Orchestrator, toolShots } from './orchestrator.ts';
 import { previewFrame } from './previewFrame.ts';
-import { state, save, saveNow, backup, restore, secret, newId, readJson, GIBBOUS_HOME, type Host } from './store.ts';
+import { state, save, saveNow, backup, restore, secret, newId, readJson, GIBBOUS_HOME, AGY_MODES, type Host } from './store.ts';
 import * as kanban from './kanban.ts';
 import { unreadCount, openHumanTask, humanTasks, addHumanTasks, patchHumanTask, removeHumanTask, restoreHumanTask, completeHumanTask, taskNotifier } from './humanTasks.ts';
 import { handleMcp } from './mcp.ts';
@@ -419,6 +419,10 @@ route('PATCH', '/api/threads/:id', (p, b) => {
   if ('projectId' in b) t.projectId = b.projectId || undefined;
   if ('space' in b) { try { assignSpace(t, b.space, state.settings.spaces); } catch (e) { throw new HttpError(400, (e as Error).message); } }
   if ('pinned' in b) t.pinned = b.pinned ? true : undefined;
+  if ('agyMode' in b) {
+    if (t.runtime !== 'agy' || !AGY_MODES.includes(b.agyMode)) throw new HttpError(400, 'invalid Antigravity mode');
+    return orch.setAgyMode(t, b.agyMode).then(() => t);
+  }
   if (b.status === 'idle' && t.status === 'archived') t.status = 'idle';
   // Tick / untick a task-list box in a reply: { check: { key, on } }. Newest last, capped.
   if (b.check && typeof b.check.key === 'string') {
