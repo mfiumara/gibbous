@@ -24,6 +24,13 @@ export function liveAgyModels(): string[] {
   }
   return agyModels.list;
 }
+/** agy encodes effort in the model id (claude-opus-5-5-medium, gemini-4-neon-xhigh): the effort chip picks that variant. */
+export function agyModelForEffort(model: string, effort: string | undefined, available: string[]) {
+  const m = /^(.*)-(low|medium|high|xhigh|max)$/.exec(model);
+  if (!m || !effort) return model;
+  const want = `${m[1]}-${effort}`;
+  return available.includes(want) ? want : model;
+}
 export function findAgy() {
   for (const dir of [...(process.env.PATH ?? '').split(path.delimiter), path.join(homedir(), '.local/bin')]) {
     const f = path.join(dir, process.platform === 'win32' ? 'agy.exe' : 'agy');
@@ -71,13 +78,15 @@ export class AgyRuntime {
   private write(o: object) { this.child.stdin.write(JSON.stringify({ jsonrpc: '2.0', ...o }) + '\n'); }
   call(method: string, params: any): Promise<any> { const id = ++this.next; return new Promise((resolve, reject) => { this.pending.set(id, { resolve, reject }); this.write({ id, method, params }); }); }
   notify(method: string, params: any) { this.write({ method, params }); }
-  async open(cwd: string, sessionId?: string, model?: string) {
+  setMode(mode: string) { return this.call('session/set_mode', { sessionId: this.sessionId, modeId: mode }); }
+  async open(cwd: string, sessionId?: string, model?: string, mode?: string) {
     await this.call('initialize', { protocolVersion: 1, clientCapabilities: {}, clientInfo: { name: 'Gibbous', version: '1' } });
     this.loading = true;
     try {
       const r = await this.call(sessionId ? 'session/load' : 'session/new', { cwd, mcpServers: [], ...(sessionId ? { sessionId } : {}) });
       this.sessionId = r.sessionId ?? sessionId;
       if (model && model !== r.models?.currentModelId) await this.call('session/set_model', { sessionId: this.sessionId, modelId: model });
+      if (mode && mode !== r.modes?.currentModeId) await this.setMode(mode);
       return this.sessionId;
     } finally { this.loading = false; }
   }
