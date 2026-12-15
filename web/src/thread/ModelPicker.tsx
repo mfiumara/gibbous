@@ -3,6 +3,7 @@ import { ChevronDown, Zap, Search, Check, RefreshCw, ShieldCheck, ShieldOff, Bra
 import { useRpc } from '../rpc';
 import { usableModelProviders, assertModelProvider, isAllowedModelProvider } from '../providerPolicy';
 import { useStore, toastError } from '../store';
+import { api } from '../api';
 import { Menu, MoonImplode, MoonDisc, PhaseMoon, inputCls, useSheet, useRichTip } from '../ui';
 export { PhaseMoon };
 import type { ModelOptionProvider, SessionLiveInfo, Usage } from '../hermes/contract';
@@ -205,3 +206,33 @@ export function ContextMeter({ usage, compacting }: { usage?: Usage; compacting?
   );
 }
 
+
+// Antigravity threads: agy's own modes (ACP session/set_mode), switched live. New threads start in Auto.
+const AGY_MODES = [
+  { id: 'auto', label: 'Auto', tip: 'Approves edits and safe commands; asks before irreversible actions.' },
+  { id: 'default', label: 'Ask', tip: 'Asks before edits and commands.' },
+  { id: 'accept-edits', label: 'Accept edits', tip: 'Approves file edits without asking; asks before commands.' },
+  { id: 'plan', label: 'Plan', tip: 'Plans carefully before executing.' },
+] as const;
+export function AgyModeChip({ threadId }: { threadId: string }) {
+  const mode = useStore(s => s.threads.find(t => t.id === threadId)?.agyMode) ?? 'auto';
+  const [open, setOpen] = useState(false);
+  const cur = AGY_MODES.find(m => m.id === mode) ?? AGY_MODES[0];
+  const pick = (id: string) => { setOpen(false); if (id !== mode) api.patch(`/api/threads/${threadId}`, { agyMode: id }).catch(toastError); };
+  return (
+    <div className="relative flex-none">
+      <button onClick={() => setOpen(!open)} aria-expanded={open} aria-haspopup="menu" aria-label={`Antigravity mode: ${cur.label}`} data-tip={`Antigravity mode · ${cur.label}\n${cur.tip}`}
+        className={`press inline-flex items-center gap-1.5 h-8 px-2 rounded-lg text-[12px] hover:bg-ridge ${mode === 'auto' ? 'text-halo' : 'text-dust hover:text-moon'}`}>
+        {mode === 'default' ? <ShieldCheck size={13} /> : <Zap size={13} />}<span className="hidden sm:inline">{cur.label}</span><ChevronDown size={11} className="flex-none" />
+      </button>
+      <Menu open={open} onClose={() => setOpen(false)} align="left" side="top" className="w-72">
+        <p className="label px-2.5 pt-1.5 pb-1">Antigravity mode</p>
+        {AGY_MODES.map(m => (
+          <button key={m.id} onClick={() => pick(m.id)} className="press w-full flex items-start gap-2 px-2.5 py-1.5 rounded-md text-left hover:bg-ridge">
+            <span className="flex-1"><span className="block text-[13px]">{m.label}</span><span className="block text-[11.5px] text-ash">{m.tip}</span></span>{mode === m.id && <Check size={13} className="text-tide mt-0.5" />}
+          </button>
+        ))}
+      </Menu>
+    </div>
+  );
+}

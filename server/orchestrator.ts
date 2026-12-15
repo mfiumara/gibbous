@@ -11,7 +11,7 @@ import { spawn } from 'node:child_process';
 import path from 'node:path';
 import fs from 'node:fs';
 import { HermesClient, restGet, isStaleSession, type Backend } from './hermes.ts';
-import { state, save, newId, type Thread, type Project } from './store.ts';
+import { state, save, newId, type Thread, type Project, type AgyMode, AGY_MODES } from './store.ts';
 import * as g from './git.ts';
 import { projectForSession } from './importProject.ts';
 import { notify } from './push.ts';
@@ -21,7 +21,7 @@ import { openStateDb } from './subagents.ts';
 import { ToolShots } from './toolShots.ts';
 import { GIBBOUS_HOME } from './store.ts';
 import { defaultShell, shellArgs, sys } from './platform.ts';
-import { AgyRuntime, mapPermission, type TimelineEvent } from './agy.ts';
+import { AgyRuntime, mapPermission, agyModelForEffort, liveAgyModels, type TimelineEvent } from './agy.ts';
 
 export interface OpenRequest { id: string; method: string; params: any; threadId?: string; at: number; host?: string }
 
@@ -54,6 +54,11 @@ export class Orchestrator extends EventEmitter {
   private agy = new Map<string, AgyRuntime>();
   private agyOpening = new Map<string, Promise<string>>();
   private agyPath(t: Thread) { return path.join(GIBBOUS_HOME, 'agy-history', `${t.id}.jsonl`); }
+  /** Switch an Antigravity thread's mode; a live agy session switches now, a closed one on its next open. */
+  async setAgyMode(t: Thread, mode: AgyMode) {
+    t.agyMode = mode; save(); this.changed('thread', t);
+    await this.agy.get(t.id)?.setMode(mode);
+  }
   agyEvents(t: Thread): any[] { try { return fs.readFileSync(this.agyPath(t), 'utf8').trim().split('\n').filter(Boolean).map(s => JSON.parse(s)); } catch { return []; } }
   private agyEvent(t: Thread, e: TimelineEvent) {
     fs.mkdirSync(path.dirname(this.agyPath(t)), { recursive: true, mode: 0o700 });
@@ -74,7 +79,7 @@ export class Orchestrator extends EventEmitter {
       this.changed('requests');
       if (t.status === 'running' || t.status === 'needs_input') { this.agyEvent(t, { type: 'error', payload: { message: error.message } }); this.touch(t, { status: 'error', error: error.message }); }
     });
-    const p = runtime.open(t.cwd, t.sessionId || undefined, t.agyModel).then(sid => {
+    const p = runtime.open(t.cwd, t.sessionId || undefined, t.agyModel, t.agyMode ?? 'auto').then(sid => {
       t.sessionId = sid; this.agy.set(t.id, runtime); save(); return sid;
     }).catch(e => { runtime.close(); throw e; }).finally(() => this.agyOpening.delete(t.id));
     this.agyOpening.set(t.id, p); return p;
@@ -439,7 +444,7 @@ export class Orchestrator extends EventEmitter {
   // ── threads ───────────────────────────────────────────────────────────
   async createThread(o: {
     projectId?: string; space?: string; title?: string; autoTitle?: boolean; prompt?: string; worktree?: boolean; base?: string;
-    cwd?: string; model?: string; provider?: string; effort?: string; profile?: string; host?: string; runtime?: 'agy';
+    cwd?: string; model?: string; provider?: string; effort?: string; profile?: string; host?: string; runtime?: 'agy'; agyMode?: AgyMode;
   }): Promise<Thread> {
     const profile = o.profile ?? (state.settings.profile || undefined);
     const host = o.host && o.host !== 'local' ? o.host : undefined;
@@ -462,7 +467,7 @@ export class Orchestrator extends EventEmitter {
     }
     if (o.runtime === 'agy') {
       if (host) throw new Error('Antigravity is only available on this computer');
-      const t: Thread = { id: newId('th'), projectId: project?.id, title: summary ?? title, sessionId: '', cwd, worktree, runtime: 'agy', agyModel: o.model, role: 'chat', status: 'idle', createdAt: Date.now(), updatedAt: Date.now(), seenAt: Date.now() };
+      const t: Thread = { id: newId('th'), projectId: project?.id, title: summary ?? title, sessionId: '', cwd, worktree, runtime: 'agy', agyModel: o.model && agyModelForEffort(o.model, o.effort, liveAgyModels()), agyMode: AGY_MODES.includes(o.agyMode!) ? o.agyMode : 'auto', role: 'chat', status: 'idle', createdAt: Date.now(), updatedAt: Date.now(), seenAt: Date.now() };
       await this.openAgy(t);
       state.threads.unshift(t); save(); this.changed('thread', t);
       if (o.prompt) await this.send(t, o.prompt);
