@@ -5,10 +5,11 @@ import { useRpc } from '../rpc';
 import type { CompletionItem } from '../hermes/contract';
 import { useStore } from '../store';
 
+const NO_ITEMS: never[] = [];
 export function useCompletions(text: string, setText: (v: string) => void, ta: RefObject<HTMLTextAreaElement | null>, sid?: string) {
   const rpc = useRpc();
   const snippets = useStore(s => s.settings?.snippets);
-  const [items, setItems] = useState<CompletionItem[]>([]);
+  const [items, setItems] = useState<CompletionItem[]>(NO_ITEMS);
   const [sel, setSel] = useState(0);
   const [replaceFrom, setReplaceFrom] = useState(0);
 
@@ -25,7 +26,9 @@ export function useCompletions(text: string, setText: (v: string) => void, ta: R
     }
     const word = sid ? /(^|\s)(@\S*)$/.exec(before)?.[2] : undefined;
     const slash = /^\/\S*(\s\S*)?$/.test(before) && !before.includes('\n');
-    if (!word && !slash) { setItems([]); return; }
+    // The same empty list, not a fresh []: that re-rendered the composer on every keystroke, and fast typing hit React's
+    // nested-update limit, which threw and dropped a character.
+    if (!word && !slash) { setItems(NO_ITEMS); return; }
     const h = setTimeout(async () => {
       try {
         if (slash) {

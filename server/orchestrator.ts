@@ -21,6 +21,7 @@ import { openStateDb } from './subagents.ts';
 import { ToolShots } from './toolShots.ts';
 import { GIBBOUS_HOME } from './store.ts';
 import { defaultShell, shellArgs, sys } from './platform.ts';
+import { agyPrompt } from './agyAttach.ts';
 import { AgyRuntime, mapPermission, agyModelForEffort, liveAgyModels, type TimelineEvent } from './agy.ts';
 
 export interface OpenRequest { id: string; method: string; params: any; threadId?: string; at: number; host?: string }
@@ -667,7 +668,7 @@ export class Orchestrator extends EventEmitter {
       this.agyEvent(t, { type: 'message.start', payload: {} });
       let answer = '';
       // Updates stream independently; the prompt response ends the turn.
-      void runtime.prompt(text).then(r => {
+      void runtime.prompt(agyPrompt(text)).then(r => {
         if (this.agy.get(t.id) !== runtime) return;
         const events = this.agyEvents(t); const start = events.findLastIndex(e => e.type === 'message.start');
         answer = events.slice(start + 1).filter(e => e.type === 'message.delta').map(e => e.payload.text).join('');
