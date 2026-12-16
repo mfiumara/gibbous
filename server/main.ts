@@ -38,6 +38,7 @@ import { liveBranch, prBadges, threadPrs, refreshPrs } from './prs.ts';
 import { prLinkStates } from './prLinks.ts';
 import { threadLinear, refreshLinear } from './linear.ts';
 import { MAX_QUEUE, MAX_TEXT as MAX_QUEUE_TEXT } from './queue.ts';
+import { saveUpload } from './agyAttach.ts';
 import { sys, isInside, badFolderName, downloadsDir, revealCommand, launch, mediaAllowed, serviceInfo, exitSignals, hermesHome, knownHermesBins } from './platform.ts';
 
 const PORT = Number(process.env.GIBBOUS_PORT ?? 7878);
@@ -445,6 +446,12 @@ route('GET', '/api/threads/:id/agy-events', p => {
   const t = need(orch.thread(p.id), 'thread');
   if (t.runtime !== 'agy') throw new HttpError(400, 'not an Antigravity thread');
   return { events: orch.agyEvents(t) };
+});
+// Antigravity attachments: saved under Hermes' cache (where Hermes keeps its own, so file chips can open them), one per request.
+route('POST', '/api/threads/:id/attachments', (p, b) => {
+  const t = need(orch.thread(p.id), 'thread');
+  if (t.runtime !== 'agy') throw new HttpError(400, 'not an Antigravity thread');
+  return { ref: saveUpload(path.join(hermesHome(), 'cache', 'gibbous-uploads', t.id), String(b.name ?? ''), String(b.dataUrl ?? '')) };
 });
 route('POST', '/api/threads/:id/send', async (p, b) => { await orch.send(need(orch.thread(p.id), 'thread'), String(b.text)); return { ok: true }; });
 // The prompt queue (queue.ts): messages typed while a turn runs wait here, editable, and go out one turn at a time.
