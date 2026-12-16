@@ -126,9 +126,15 @@ export function Composer({ sid, running, autoFocus, edit, onCancelEdit, onNotice
     setBusy(true);
     try {
       if (agy && tid) {
-        if (files.length) throw new Error('Attachments are not supported in Antigravity threads yet');
-        if (running) await api.post(qUrl(), { text: body, shown: body });
-        else await api.post(`/api/threads/${tid}/send`, { text: body });
+        // Each file uploads on its own (request bodies cap at 10 MB) and comes back as an @image:/@file: ref line.
+        const big = files.find(f => f.size > 7 * 1024 * 1024);
+        if (big) throw new Error(`${big.name} is over 7 MB, too big for Antigravity threads for now`);
+        const refs: string[] = [];
+        for (const f of files) refs.push((await api.post<{ ref: string }>(`/api/threads/${tid}/attachments`, { name: f.name, dataUrl: f.dataUrl })).ref);
+        const shown = body || (files.some(f => f.kind === 'image') ? 'What do you see in this image?' : files.map(f => f.name).join(', '));
+        const message = [refs.join('\n'), shown].filter(Boolean).join('\n\n');
+        if (running) await api.post(qUrl(), { text: message, shown });
+        else await api.post(`/api/threads/${tid}/send`, { text: message });
         setText(''); setFiles([]); completions.clear(); return;
       }
       if ((mode === 'btw' || mode === 'background') && !edit) {

@@ -90,7 +90,7 @@ export class AgyRuntime {
       return this.sessionId;
     } finally { this.loading = false; }
   }
-  prompt(text: string) { return this.call('session/prompt', { sessionId: this.sessionId, prompt: [{ type: 'text', text }] }); }
+  prompt(content: string | any[]) { return this.call('session/prompt', { sessionId: this.sessionId, prompt: typeof content === 'string' ? [{ type: 'text', text: content }] : content }); }
   cancel() { this.notify('session/cancel', { sessionId: this.sessionId }); }
   answer(id: string | number, optionId: string) { this.write({ id, result: { outcome: { outcome: 'selected', optionId } } }); }
   close() { this.child.kill(); }
