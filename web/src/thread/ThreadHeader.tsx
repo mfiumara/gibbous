@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
-import { Menu as MenuIcon, Server, GitBranch, MoreHorizontal, GitFork, Archive, Trash2, ArchiveRestore, FileDown, Link2, FileCode, LayoutGrid } from 'lucide-react';
+import { Menu as MenuIcon, Server, GitBranch, MoreHorizontal, GitFork, Archive, Trash2, ArchiveRestore, FileDown, Link2, FileCode, LayoutGrid, Sparkles } from 'lucide-react';
 import { api, type Thread } from '../api';
 import { useStore, toastError, archiveWithUndo, deleteWithUndo } from '../store';
 import { Moon, IconButton, Menu, MenuItem, Elapsed } from '../ui';
+import { setZen } from '../zen';
 import type { Timeline } from './timeline';
 import { PullRequestOverview } from '../PullRequests';
 import { thisMachine } from '../paths';
@@ -64,6 +65,7 @@ export function ThreadHeader({ thread, tl, panels, panel, setPanel, onBranch, on
           <IconButton label="More" aria-expanded={menu} onClick={() => setMenu(!menu)}><MoreHorizontal size={17} /></IconButton>
           <Menu open={menu} onClose={() => setMenu(false)}>
             <MenuItem icon={<CheckTaskIcon />} onClick={() => { setMenu(false); editHumanTask(thread); }}>Add a task for me…</MenuItem>
+            <MenuItem icon={<Sparkles />} onClick={() => { setMenu(false); setZen(true); }}>Zen mode <span className="ml-auto pl-3 text-ash text-[11.5px]">⌘⇧F</span></MenuItem>
             <MenuItem icon={<GitFork />} onClick={() => { setMenu(false); onBranch(); }}>Branch conversation</MenuItem>
             <MenuItem icon={<FileDown />} onClick={() => { setMenu(false); onExport('md'); }}>Export as Markdown</MenuItem>
             <MenuItem icon={<FileCode />} onClick={() => { setMenu(false); onExport('html'); }}>Export as HTML</MenuItem>
