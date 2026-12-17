@@ -1,6 +1,7 @@
 import { forkThread } from '../fork';
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { FolderGit2, FileCode2, SquareTerminal, Gauge, X, ArrowDown, Globe, Activity, MonitorPlay, ChevronLeft, Paperclip, Clock, Bot } from 'lucide-react';
+import { FolderGit2, FileCode2, SquareTerminal, Gauge, X, ArrowDown, Globe, Activity, MonitorPlay, ChevronLeft, Paperclip, Clock, Bot, Minimize2 } from 'lucide-react';
+import { setZen } from '../zen';
 import { api } from '../api';
 import { HumanTaskCard } from '../HumanTask';
 import { InlineLinear } from '../LinearCard';
@@ -363,10 +364,9 @@ export function ThreadView({ id }: { id: string }) {
         onDrop={e => { if (!dragOver) return; e.preventDefault(); dragDepth.current = 0; setDragOver(false); setDropped({ files: filesFrom(e.dataTransfer), n: Date.now() }); }}>
         {dragOver && <div className="absolute inset-2 z-30 grid place-items-center rounded-2xl border-2 border-dashed border-tide/60 bg-basalt/80 backdrop-blur-sm pointer-events-none animate-fade">
           <p className="flex items-center gap-2 text-[15px] text-moon"><Paperclip size={18} className="text-tide" />Drop to attach</p></div>}
-        <ThreadHeader thread={thread} tl={tl} panels={panels} panel={panel} setPanel={setPanel} onBranch={branch} onExport={exportThread} />
-        <InlineLinear threadId={thread.id} />
-        <HumanTaskCard thread={thread} />
-        <InlineBoard threadId={thread.id} />
+        <ZenBar title={thread.title} running={running} />
+        <div className="contents zen-hide"><ThreadHeader thread={thread} tl={tl} panels={panels} panel={panel} setPanel={setPanel} onBranch={branch} onExport={exportThread} /></div>
+        <div className="contents zen-hide"><InlineLinear threadId={thread.id} /><HumanTaskCard thread={thread} /><InlineBoard threadId={thread.id} /></div>
         {finding && <FindBar root={content} onClose={() => setFinding(false)} version={tl.items.length} />}
 
         <div ref={scroller} data-pane="doc" tabIndex={-1} onWheel={markGesture} onTouchMove={markGesture} onPointerDown={markGesture} onKeyDown={markGesture} onScroll={e => {
@@ -449,7 +449,7 @@ export function ThreadView({ id }: { id: string }) {
       </div>
 
       {panel && (
-        <aside data-pane="items" className="kb-fixed fixed inset-0 z-40 bg-basalt flex flex-col pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] lg:py-0 lg:static lg:z-auto lg:w-[44%] lg:min-w-[380px] lg:max-w-[760px] lg:border-l lg:border-line animate-fade">
+        <aside data-pane="items" className="zen-hide kb-fixed fixed inset-0 z-40 bg-basalt flex flex-col pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] lg:py-0 lg:static lg:z-auto lg:w-[44%] lg:min-w-[380px] lg:max-w-[760px] lg:border-l lg:border-line animate-fade">
           <div className="flex items-center gap-1 px-2 h-12 border-b border-line flex-none">
             {/* Phones: the panel covers the chat, so "back" is always the first thing. */}
             <button onClick={() => setPanel(null)} aria-label="Back to the conversation" className="lg:hidden press inline-grid place-items-center size-8 flex-none rounded-lg text-tide"><ChevronLeft size={20} /></button>
@@ -494,4 +494,19 @@ function TurnFooter({ item }: { item: Extract<Item, { kind: 'turn' }> }) {
 function InlineBoard({ threadId }: { threadId: string }) {
   const board = useThreadBoard(threadId);
   return board ? <ThreadBoardCard board={board} /> : null;
+}
+
+// Zen mode's only chrome: a quiet strip (still a window drag area in the Mac app) whose title and way out show on hover.
+function ZenBar({ title, running }: { title: string; running: boolean }) {
+  return (
+    <div data-drag-window="self" className="zen-bar group/zen relative flex-none h-10 flex items-center justify-center px-12">
+      <span className="flex items-center gap-2 min-w-0 text-[12.5px] text-ash opacity-0 group-hover/zen:opacity-100 transition-opacity duration-300">
+        {running && <span className="size-1.5 flex-none rounded-full bg-halo animate-pulse" aria-label="Working" />}<span className="truncate">{title}</span>
+      </span>
+      <button onClick={() => setZen(false)} aria-label="Leave zen mode" data-tip="Leave zen mode · Esc or ⌘⇧F"
+        className="press absolute right-3 top-1/2 -translate-y-1/2 inline-grid place-items-center size-7 rounded-lg text-ash hover:text-moon hover:bg-ridge opacity-0 group-hover/zen:opacity-100 focus-visible:opacity-100 transition-opacity duration-300">
+        <Minimize2 size={14} />
+      </button>
+    </div>
+  );
 }

@@ -31,6 +31,7 @@ const SettingsView = lazy(() => import('./Settings').then(m => ({ default: m.Set
 const Setup = lazy(() => import('./Setup').then(m => ({ default: m.Setup })));
 import { needsSetup } from './onboarding';
 import { SkyMoon } from './SkyMoon';
+import { zenOn, setZen, toggleZen } from './zen';
 import { HealthBanner } from './HealthBanner';
 
 // Thread-scoped shortcuts are broadcast; the open ThreadView acts on them.
@@ -39,7 +40,7 @@ const shortcut = (name: 'stop' | 'approve' | 'panel' | 'find') => dispatchEvent(
 // The ⌘ shortcuts and keys handled outside the vim layer; the vim keys come from the registry in keys.ts.
 const COMMANDS: [string, string][] = [
   ['⌘K', 'Search or jump anywhere'], ['⌘N', 'New thread'], ['⌘1–9', 'Open recent thread'], ['⌘F', 'Find in thread'],
-  ['⌘.', 'Stop the running turn'], ['⌘⇧A', 'Allow the pending approval once'], ['⌘\\', 'Toggle side panel'],
+  ['⌘.', 'Stop the running turn'], ['⌘⇧A', 'Allow the pending approval once'], ['⌘\\', 'Toggle side panel'], ['⌘⇧F', 'Zen mode: just the conversation'],
   ['Esc', 'Close, cancel an edit or leave a box; press again to go back to the thread list'],
   ['↑ in empty message box', 'Edit your last message'], ['Ctrl N / Ctrl P', 'In the search box, next / previous result'],
   ['j / k on a kanban board', 'Next / previous card'], ['h / l on a kanban board', 'Previous / next column'], ['v on a kanban board', 'Switch between board and dependency graph'],
@@ -70,8 +71,11 @@ export function App() {
       if (mod && e.key === '.') { e.preventDefault(); shortcut('stop'); return; }
       if (mod && e.shiftKey && k === 'a') { e.preventDefault(); shortcut('approve'); return; }
       if (mod && e.key === '\\') { e.preventDefault(); shortcut('panel'); return; }
+      if (mod && e.shiftKey && k === 'f') { e.preventDefault(); toggleZen(); return; }
       if (mod && k === 'f' && location.hash.startsWith('#/t/')) { e.preventDefault(); shortcut('find'); return; }
       // Esc is always ours: unhandled, the Mac app's window takes it as "leave full screen". Native <dialog>s close themselves.
+      // In zen mode, Esc outside a text box leaves zen first (the target, not activeElement: the composer blurs itself on Esc) (instead of going back to the thread list).
+      if (e.key === 'Escape' && zenOn() && !document.querySelector('dialog[open]') && !(e.target as HTMLElement | null)?.matches?.('input, textarea, select, [contenteditable]')) { e.preventDefault(); setZen(false); return; }
       if (e.key === 'Escape' && !document.querySelector('dialog[open]')) { vimEscape(e); e.preventDefault(); return; }
       if (mod || e.altKey) return;
       vimKey(e, help);
@@ -270,6 +274,7 @@ function Palette({ onClose, start }: { onClose(): void; start?: 'projects' }) {
         { label: here.pinned ? 'Unpin this thread' : 'Pin this thread', hint: 'action', run: () => { api.patch(`/api/threads/${here.id}`, { pinned: !here.pinned }).catch(toastError); } },
         ...(here.status !== 'archived' ? [{ label: 'Archive this thread', hint: 'action', run: () => archiveWithUndo(here) }] : []),
       ] : []),
+      { label: zenOn() ? 'Leave zen mode' : 'Zen mode', hint: 'action', keywords: 'focus distraction free hide sidebar header full', run: toggleZen },
       { label: document.documentElement.dataset.theme === 'light' ? 'Switch to Night theme' : 'Switch to Daylight theme', hint: 'action', keywords: 'theme dark light mode',
         run: () => { localStorage.setItem('gibbous.theme', document.documentElement.dataset.theme === 'light' ? 'night' : 'light'); applyPrefs(); } },
       { label: document.documentElement.dataset.skymoon === 'off' ? 'Show tonight\'s moon' : 'Hide tonight\'s moon', hint: 'action', keywords: 'background moon',
