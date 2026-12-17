@@ -531,3 +531,9 @@ li p > .reply-task-action, table .reply-task-action, pre .reply-task-action { di
 
 /* "For me" tasks sit in the right gutter under the PR card when there's room; the slim strip above the chat hides. */
 [data-thread-root]:has([data-pr-overview][data-mode="card"]) [data-inline-tasks] { display: none; }
+
+/* ── Zen mode (zen.ts) ──────────────────────────────────────────────────────────────────────────────────────────────
+   Wide windows only: the sidebar steps away and ThreadView drops its header and side panel. */
+@media (min-width: 64rem) { html[data-zen] :is(nav[aria-label="Threads"], .zen-hide) { display: none !important; } }
+html:not([data-zen]) .zen-bar { display: none; }
+@media (max-width: 63.999rem) { .zen-bar { display: none; } }
